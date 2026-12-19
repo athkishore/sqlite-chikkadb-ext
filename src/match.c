@@ -1,10 +1,24 @@
 #include "chikkadb.h"
 #include <stddef.h>
+#include <bson/bson.h>
 
 int cdb_match_eval(const char *doc, const char *filter) {
-  (void)doc;
-  (void)filter;
-  return 1;
+  if (!doc || !filter) return -1;
+
+  bson_error_t err;
+  bson_t *bdoc = bson_new_from_json((const uint8_t *)doc, -1, &err);
+  bson_t *bflt = bson_new_from_json((const uint8_t *)filter, -1, &err);
+
+  int res = 1;
+  if (!bdoc || !bflt) {
+    res = -1;
+    goto end;
+  }
+
+end:
+  bson_destroy(bdoc);
+  bson_destroy(bflt);
+  return res;
 }
 
 void cdb_match_sql(
@@ -28,5 +42,11 @@ void cdb_match_sql(
     filter = (const char *)sqlite3_value_text(argv[1]);
   }
 
-  sqlite3_result_int(ctx, cdb_match_eval(doc, filter));
+  int matched = cdb_match_eval(doc, filter);
+  if (matched < 0) {
+    sqlite3_result_error(ctx, "invalid document or filter", -1);
+    return;
+  }
+
+  sqlite3_result_int(ctx, matched ? 1 : 0);
 }
