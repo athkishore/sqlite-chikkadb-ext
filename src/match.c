@@ -2,6 +2,30 @@
 #include <stddef.h>
 #include <bson/bson.h>
 
+static int eval_expr(const bson_t *doc, const bson_t *flt) {
+  int res;
+  
+  bson_iter_t f_iter;
+  if (!bson_iter_init(&f_iter, flt)) {
+    res = -1;
+    goto end;
+  }
+  while (bson_iter_next(&f_iter)) {
+    const char *key = bson_iter_key(&f_iter);
+    bson_iter_t d_iter;
+    bool found = bson_iter_init_find(&d_iter, doc, key);
+    if (!found) {
+      res = 0;
+      goto end;
+    }
+  }
+
+  res = 1;
+
+end:
+  return res;
+}
+
 static bool starts_with_object_brace(const char *s) {
   if (!s) return false;
   while (*s && isspace((unsigned char)*s)) s++;
@@ -25,7 +49,7 @@ int cdb_match_eval(const char *doc, const char *filter) {
     goto end;
   }
 
-  res = 1;
+  res = eval_expr(bdoc, bflt);
 
 end:
   bson_destroy(bdoc);
