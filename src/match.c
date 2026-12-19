@@ -2,18 +2,30 @@
 #include <stddef.h>
 #include <bson/bson.h>
 
+static bool starts_with_object_brace(const char *s) {
+  if (!s) return false;
+  while (*s && isspace((unsigned char)*s)) s++;
+  return *s == '{';
+}
+
 int cdb_match_eval(const char *doc, const char *filter) {
   if (!doc || !filter) return -1;
+
+  if (!starts_with_object_brace(doc) || !starts_with_object_brace(filter)) {
+    return -1;
+  }
 
   bson_error_t err;
   bson_t *bdoc = bson_new_from_json((const uint8_t *)doc, -1, &err);
   bson_t *bflt = bson_new_from_json((const uint8_t *)filter, -1, &err);
 
-  int res = 1;
+  int res;
   if (!bdoc || !bflt) {
     res = -1;
     goto end;
   }
+
+  res = 1;
 
 end:
   bson_destroy(bdoc);
@@ -21,6 +33,7 @@ end:
   return res;
 }
 
+#ifndef CHIKKADB_NO_SQLITE
 void cdb_match_sql(
   sqlite3_context *ctx,
   int argc,
@@ -50,3 +63,4 @@ void cdb_match_sql(
 
   sqlite3_result_int(ctx, matched ? 1 : 0);
 }
+#endif /* CHIKKADB_NO_SQLITE */

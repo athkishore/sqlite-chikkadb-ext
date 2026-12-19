@@ -8,7 +8,7 @@ BSON_LIBS := $(shell pkg-config --libs $(BSON_PKG) 2>/dev/null || echo -lbson-1.
 
 SRCS := src/extension.c src/match.c
 OBJS := $(SRCS:src/%.c=build/%.o)
-TEST_SRC := test/test_match.c
+TEST_SRC := tests/test_match.c
 TEST_BIN := build/test_match
 
 UNAME_S := $(shell uname -s)
