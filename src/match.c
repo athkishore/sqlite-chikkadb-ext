@@ -3,6 +3,27 @@
 #include <ctype.h>
 #include <bson/bson.h>
 
+typedef enum {
+  FILTER_EXPR_FIELD_EQ,
+  FILTER_EXPR_AND
+} FilterExprKind;
+
+typedef struct FilterExpr FilterExpr;
+
+struct FilterExpr {
+  FilterExprKind kind;
+  union {
+    struct {
+      char *path;
+      bson_value_t val;
+    } eq;
+    struct {
+      FilterExpr **items;
+      size_t count;
+    } list;
+  } as;
+};
+
 static bool is_numeric(bson_type_t t) {
   return t == BSON_TYPE_DOUBLE || t == BSON_TYPE_INT32 || t == BSON_TYPE_INT64;
 }
@@ -59,37 +80,62 @@ static bool val_equal(const bson_value_t *a, const bson_value_t *b) {
   }
 }
 
-static int eval_match(const bson_t *doc, const bson_t *flt) {
-  int res;
+static FilterExpr *compile_filter(const bson_t *flt) {
+  bson_iter_t it;
+  if (!bson_iter_init(&it, flt)) return NULL;
 
-  bson_iter_t f_iter;
-  if (!bson_iter_init(&f_iter, flt)) {
-    res = -1;
-    goto end;
-  }
-  while (bson_iter_next(&f_iter)) {
-    const char *key = bson_iter_key(&f_iter);
-    bson_iter_t d_iter;
-    bool found = bson_iter_init_find(&d_iter, doc, key);
-    if (!found) {
-      res = 0;
-      goto end;
+  size_t cap = 4, count = 0;
+  FilterExpr **items = bson_malloc(cap * sizeof(*items));
+  while (bson_iter_next(&it)) {
+    if (count == cap) {
+      cap *= 2;
+      items = bson_realloc(items, cap * sizeof(*items));
     }
-
-    const bson_value_t *expected = bson_iter_value(&f_iter);
-    const bson_value_t *actual = bson_iter_value(&d_iter);
-
-    int matched = val_equal(actual, expected);
-    if (!matched) {
-      res = 0;
-      goto end;
-    }
+    FilterExpr *leaf = bson_malloc0(sizeof(*leaf));
+    leaf->kind = FILTER_EXPR_FIELD_EQ;
+    leaf->as.eq.path = bson_strdup(bson_iter_key(&it));
+    bson_value_copy(bson_iter_value(&it), &leaf->as.eq.val);
+    items[count++] = leaf;
   }
+  FilterExpr *root = bson_malloc0(sizeof(*root));
+  root->kind = FILTER_EXPR_AND;
+  root->as.list.items = items;
+  root->as.list.count = count;
+  return root;
+}
 
-  res = 1;
+static void ir_expr_free(FilterExpr *e) {
+  if (!e) return;
+  if (e->kind == FILTER_EXPR_FIELD_EQ) {
+    bson_free(e->as.eq.path);
+    bson_value_destroy(&e->as.eq.val);
+  } else if (e->kind == FILTER_EXPR_AND) {
+    for (size_t i = 0; i < e->as.list.count; i++) {
+      ir_expr_free(e->as.list.items[i]);
+    }
+    bson_free(e->as.list.items);
+  }
+  bson_free(e);
+}
 
-end:
-  return res;
+static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
+  if (!ir_expr) return -1;
+
+  if (ir_expr->kind == FILTER_EXPR_FIELD_EQ) {
+    bson_iter_t it;
+    if (!bson_iter_init_find(&it, doc, ir_expr->as.eq.path)) {
+      return 0;
+    }
+    return val_equal(bson_iter_value(&it), &ir_expr->as.eq.val) ? 1 : 0;
+  }
+  if (ir_expr->kind == FILTER_EXPR_AND) {
+    for (size_t i = 0; i < ir_expr->as.list.count; i++) {
+      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i]);
+      if (r <= 0) return r;
+    }
+    return 1;
+  }
+  return -1;
 }
 
 static bool starts_with_object_brace(const char *s) {
@@ -115,7 +161,9 @@ int cdb_match_eval(const char *doc, const char *filter) {
     goto end;
   }
 
-  res = eval_match(bdoc, bflt);
+  FilterExpr *ir = compile_filter(bflt);
+  res = ir ? eval_ir_expr_match(bdoc, ir) : -1;
+  ir_expr_free(ir);
 
 end:
   bson_destroy(bdoc);
