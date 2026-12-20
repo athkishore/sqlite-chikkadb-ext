@@ -11,6 +11,13 @@ OBJS := $(SRCS:src/%.c=build/%.o)
 TEST_SRC := tests/test_match.c
 TEST_BIN := build/test_match
 
+GCOV ?= gcov-14
+COV_DIR := build/cov
+COV_FLAGS := --coverage -O0 -g
+COV_SRCS := src/match.c
+COV_OBJS := $(COV_SRCS:src/%.c=$(COV_DIR)/%.o)
+COV_TEST_BIN := $(COV_DIR)/test_match
+
 UNAME_S := $(shell uname -s)
 
 ifeq ($(UNAME_S),Darwin)
@@ -24,7 +31,7 @@ else
 	LDFLAGS += -shared $(BSON_LIBS)
 endif
 
-.PHONY: all test clean
+.PHONY: all test clean coverage clean-cov
 
 all: $(TARGET)
 
@@ -42,6 +49,22 @@ $(TEST_BIN): $(TEST_SRC) src/match.c include/chikkadb.h
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
+
+$(COV_DIR)/%.o: src/%.c include/chikkadb.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(COV_FLAGS) -DCHIKKADB_NO_SQLITE $(INCLUDES) $(BSON_CFLAGS) -c $< -o $@
+
+$(COV_TEST_BIN): $(TEST_SRC) $(COV_OBJS) include/chikkadb.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(COV_FLAGS) -DCHIKKADB_NO_SQLITE $(INCLUDES) $(BSON_CFLAGS) $(TEST_SRC) $(COV_OBJS) -o $@ $(BSON_LIBS)
+
+coverage: clean-cov $(COV_TEST_BIN)
+	./$(COV_TEST_BIN)
+	$(GCOV) -b -c -o $(COV_DIR) src/match.c
+	mv match.c.gcov $(COV_DIR)/
+
+clean-cov:
+	rm -rf $(COV_DIR) *.gcov
 
 clean:
 	rm -rf build

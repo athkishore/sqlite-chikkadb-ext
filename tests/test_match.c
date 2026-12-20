@@ -1,8 +1,159 @@
 #include "chikkadb.h"
 #include <stdio.h>
 
+#define RUN_CASE(desc, expr, expected) do { \
+  g_tests_run++; \
+  printf("[TEST %02d] %s ... ", g_tests_run, (desc)); \
+  fflush(stdout); \
+  int _actual = (expr); \
+  int _expected = (expected); \
+  if (_actual != _expected) { \
+    g_tests_failed++; \
+    printf("FAIL (%s:%d): expected %d, got %d\n", \
+           __FILE__, __LINE__, _expected, _actual); \
+  } else { \
+    printf("PASS\n"); \
+  } \
+} while (0)
+
 int main() {
-  int res = cdb_match_eval("{\"a\":1,\"x\":2}", "{ \"a\":1,\"x\":2}");
-  printf("%d\n", res);
+  int g_tests_run = 0;
+  int g_tests_failed = 0;
+  RUN_CASE(
+    "fails with invalid doc and valid filter",
+    cdb_match_eval(
+      "{\"a\":}",
+      "{\"a\":1}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "returns error with valid doc and invalid filter",
+    cdb_match_eval(
+      "{\"a\":1}",
+      "{\"a\":}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "returns error with invalid doc and invalid filter",
+    cdb_match_eval(
+      "{\"a\":}",
+      "{\"a\":}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "returns error when trying to parse a non-object JSON",
+    cdb_match_eval(
+      "[\"a\"]",
+      "{\"a\":1}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when expected value is of a different type",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"a\":\"x\"}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to expected numerical value",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"b\":3}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level-field - impilicit $eq - does not match when not equal to expected numerical value",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"b\":2}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level-field - implicit $eq - matches when equal to expected string value",
+    cdb_match_eval(
+      "{\"foo\":\"bar\"}",
+      "{\"foo\":\"bar\"}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level-field - implicit $eq - does not match when not equal to expected string value",
+    cdb_match_eval(
+      "{\"foo\":\"bar\"}",
+      "{\"foo\":\"baz\"}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to null",
+    cdb_match_eval(
+      "{\"a\":null,\"b\":3}",
+      "{\"a\":null}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when not equal to null",
+    cdb_match_eval(
+      "{\"a\":null,\"b\":3}",
+      "{\"b\":null}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to expected boolean value",
+    cdb_match_eval(
+      "{\"a\":true,\"b\":false}",
+      "{\"a\":true}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when not equal to expected boolean value",
+    cdb_match_eval(
+      "{\"a\":true,\"b\":false}",
+      "{\"a\":false}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to expected objectid value",
+    cdb_match_eval(
+      "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c0\"}}",
+      "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c0\"}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when not equal to expected objectid value",
+    cdb_match_eval(
+      "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c0\"}}",
+      "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c1\"}}"
+    ),
+    0
+  );
+
+  printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }
