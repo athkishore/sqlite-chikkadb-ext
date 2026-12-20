@@ -56,6 +56,15 @@ int main() {
   );
 
   RUN_CASE(
+    "matches unconditionally with empty filter",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{}"
+    ),
+    1
+  );
+
+  RUN_CASE(
     "top-level field - implicit $eq - does not match when expected value is of a different type",
     cdb_match_eval(
       "{\"a\":2}",
@@ -150,6 +159,24 @@ int main() {
     cdb_match_eval(
       "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c0\"}}",
       "{\"_id\":{\"$oid\":\"6765f1a2b3c4d5e6f7a8b9c1\"}}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level implicit $and - matches when every condition is true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3,\"c\":4}",
+      "{\"a\":2,\"b\":3}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level implicit $and - does not match if any condition is false",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3,\"c\":4}",
+      "{\"a\":2,\"c\":3}"
     ),
     0
   );
