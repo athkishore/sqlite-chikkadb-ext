@@ -5,7 +5,8 @@
 
 typedef enum {
   FILTER_EXPR_FIELD_EQ,
-  FILTER_EXPR_AND
+  FILTER_EXPR_AND,
+  FILTER_EXPR_NOT
 } FilterExprKind;
 
 typedef struct FilterExpr FilterExpr;
@@ -21,6 +22,9 @@ struct FilterExpr {
       FilterExpr **items;
       size_t count;
     } list;
+    struct {
+      FilterExpr *child;
+    } not_expr;
   } as;
 };
 
@@ -80,30 +84,6 @@ static bool val_equal(const bson_value_t *a, const bson_value_t *b) {
   }
 }
 
-static FilterExpr *compile_filter(const bson_t *flt) {
-  bson_iter_t it;
-  if (!bson_iter_init(&it, flt)) return NULL;
-
-  size_t cap = 4, count = 0;
-  FilterExpr **items = bson_malloc(cap * sizeof(*items));
-  while (bson_iter_next(&it)) {
-    if (count == cap) {
-      cap *= 2;
-      items = bson_realloc(items, cap * sizeof(*items));
-    }
-    FilterExpr *leaf = bson_malloc0(sizeof(*leaf));
-    leaf->kind = FILTER_EXPR_FIELD_EQ;
-    leaf->as.eq.path = bson_strdup(bson_iter_key(&it));
-    bson_value_copy(bson_iter_value(&it), &leaf->as.eq.val);
-    items[count++] = leaf;
-  }
-  FilterExpr *root = bson_malloc0(sizeof(*root));
-  root->kind = FILTER_EXPR_AND;
-  root->as.list.items = items;
-  root->as.list.count = count;
-  return root;
-}
-
 static void ir_expr_free(FilterExpr *e) {
   if (!e) return;
   if (e->kind == FILTER_EXPR_FIELD_EQ) {
@@ -116,6 +96,68 @@ static void ir_expr_free(FilterExpr *e) {
     bson_free(e->as.list.items);
   }
   bson_free(e);
+}
+
+static FilterExpr *compile_filter_expr(const bson_t *flt) {
+  bson_iter_t it;
+  if (!bson_iter_init(&it, flt)) return NULL;
+
+  size_t cap = 4, count = 0;
+  FilterExpr **items = bson_malloc(cap * sizeof(*items));
+
+  while (bson_iter_next(&it)) {
+    const char *key = bson_iter_key(&it);
+    FilterExpr *node = NULL;
+
+    if (strcmp(key, "$not") == 0) {
+      if (!BSON_ITER_HOLDS_DOCUMENT(&it)) {
+        goto fail;
+      }
+      bson_t sub;
+      const uint8_t *buf;
+      uint32_t len;
+      bson_iter_document(&it, &len, &buf);
+      if (!bson_init_static(&sub, buf, len)) goto fail;
+      FilterExpr *child = compile_filter_expr(&sub);
+      if (!child) {
+        goto fail;
+      }
+      bson_destroy(&sub);
+
+      node = bson_malloc0(sizeof(*node));
+      if (!node) goto fail;
+
+      node->kind = FILTER_EXPR_NOT;
+      node->as.not_expr.child = child;
+    } else {
+      node = bson_malloc0(sizeof(*node));
+      if (!node) goto fail;
+
+      node->kind = FILTER_EXPR_FIELD_EQ;
+      node->as.eq.path = bson_strdup(key);
+      bson_value_copy(bson_iter_value(&it), &node->as.eq.val);
+    }
+    if (count == cap) {
+      cap *= 2;
+      items = bson_realloc(items, cap * sizeof(*items));
+      if (!items) {
+        goto fail;
+      }
+    }
+    items[count++] = node;
+  }
+  FilterExpr *root = bson_malloc0(sizeof(*root));
+  if (!root) goto fail;
+
+  root->kind = FILTER_EXPR_AND;
+  root->as.list.items = items;
+  root->as.list.count = count;
+  return root;
+
+fail:
+  for (size_t i = 0; i < count; i++) ir_expr_free(items[i]);
+  bson_free(items);
+  return NULL;
 }
 
 static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
@@ -134,6 +176,10 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
       if (r <= 0) return r;
     }
     return 1;
+  }
+  if (ir_expr->kind == FILTER_EXPR_NOT) {
+    int r = eval_ir_expr_match(doc, ir_expr->as.not_expr.child);
+    return (r < 0) ? -1 : (r ? 0 : 1);
   }
   return -1;
 }
@@ -161,7 +207,7 @@ int cdb_match_eval(const char *doc, const char *filter) {
     goto end;
   }
 
-  FilterExpr *ir = compile_filter(bflt);
+  FilterExpr *ir = compile_filter_expr(bflt);
   res = ir ? eval_ir_expr_match(bdoc, ir) : -1;
   ir_expr_free(ir);
 

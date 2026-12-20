@@ -181,6 +181,36 @@ int main() {
     0
   );
 
+  /**
+   * $not
+   */
+  RUN_CASE(
+    "$not - fails if the value is not a sub filter doc",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"$not\":2}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "$not - matches if the operand evaluates to false",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"$not\":{\"a\":3}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "$not - does not match if the operand evaluates to true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"$not\":{\"a\":2}}"
+    ),
+    0
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }
