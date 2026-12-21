@@ -90,11 +90,13 @@ static void ir_expr_free(FilterExpr *e) {
   if (e->kind == FILTER_EXPR_FIELD_EQ) {
     bson_free(e->as.eq.path);
     bson_value_destroy(&e->as.eq.val);
-  } else if (e->kind == FILTER_EXPR_AND) {
+  } else if (e->kind == FILTER_EXPR_AND || e->kind == FILTER_EXPR_OR) {
     for (size_t i = 0; i < e->as.list.count; i++) {
       ir_expr_free(e->as.list.items[i]);
     }
     bson_free(e->as.list.items);
+  } else if (e->kind == FILTER_EXPR_NOT) {
+    expr_free(e->as.not_expr.child);
   }
   bson_free(e);
 }
