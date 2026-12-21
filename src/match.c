@@ -6,6 +6,7 @@
 typedef enum {
   FILTER_EXPR_FIELD_EQ,
   FILTER_EXPR_AND,
+  FILTER_EXPR_OR,
   FILTER_EXPR_NOT
 } FilterExprKind;
 
@@ -98,6 +99,51 @@ static void ir_expr_free(FilterExpr *e) {
   bson_free(e);
 }
 
+static FilterExpr *compile_filter_expr(const bson_t *flt);
+
+static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExprKind kind) {
+  size_t cap = 4, count = 0;
+  FilterExpr **items = bson_malloc(cap * sizeof(*items));
+
+  if (!BSON_ITER_HOLDS_ARRAY(arr_it)) goto fail;
+  
+  bson_iter_t elem;
+  if (!bson_iter_recurse(arr_it, &elem)) goto fail;
+
+  while (bson_iter_next(&elem)) {
+    if (!BSON_ITER_HOLDS_DOCUMENT(&elem)) goto fail;
+
+    bson_t sub;
+    const uint8_t *buf;
+    uint32_t len;
+    bson_iter_document(&elem, &len, &buf);
+    bson_init_static(&sub, buf, len);
+    
+    FilterExpr *child = compile_filter_expr(&sub);
+    bson_destroy(&sub);
+    if (!child) goto fail;
+
+    if (count == cap) {
+      cap *= 2;
+      items = bson_realloc(items, cap * sizeof(*items));
+      if (!items) goto fail;
+    }
+    items[count++] = child;
+  }
+  FilterExpr *node = bson_malloc0(sizeof(*node));
+  if (!node) goto fail;
+
+  node->kind = kind;
+  node->as.list.items = items;
+  node->as.list.count = count;
+  return node;
+
+fail:
+  for (size_t i = 0; i < count; i++) ir_expr_free(items[i]);
+  bson_free(items);
+  return NULL;
+}
+
 static FilterExpr *compile_filter_expr(const bson_t *flt) {
   bson_iter_t it;
   if (!bson_iter_init(&it, flt)) return NULL;
@@ -109,7 +155,13 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
     const char *key = bson_iter_key(&it);
     FilterExpr *node = NULL;
 
-    if (strcmp(key, "$not") == 0) {
+    if (strcmp(key, "$and") == 0) {
+      node = compile_filter_expr_list(&it, FILTER_EXPR_AND);
+      if (!node) goto fail;
+    } else if (strcmp(key, "$or") == 0) {
+      node = compile_filter_expr_list(&it, FILTER_EXPR_OR);
+      if (!node) goto fail;
+    } else if (strcmp(key, "$not") == 0) {
       if (!BSON_ITER_HOLDS_DOCUMENT(&it)) {
         goto fail;
       }
@@ -176,6 +228,14 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
       if (r <= 0) return r;
     }
     return 1;
+  }
+  if (ir_expr->kind == FILTER_EXPR_OR) {
+    for (size_t i = 0; i < ir_expr->as.list.count; i++) {
+      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i]);
+      if (r < 0) return -1;
+      if (r == 1) return 1;
+    }
+    return 0;
   }
   if (ir_expr->kind == FILTER_EXPR_NOT) {
     int r = eval_ir_expr_match(doc, ir_expr->as.not_expr.child);

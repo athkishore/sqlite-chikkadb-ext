@@ -211,6 +211,27 @@ int main() {
     0
   );
 
+  /**
+   * $and and $or
+   */
+  RUN_CASE(
+    "$and - fails if the value is not an array of filter docs",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3,\"c\":4}",
+      "{\"$and\":{\"a\":2,\"b\":3}}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "$and - matches if every operand evaluates to true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3,\"c\":4}",
+      "{\"$and\":[{\"a\":2},{\"c\":4}]}"
+    ),
+    1
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }
