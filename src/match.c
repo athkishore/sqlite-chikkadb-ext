@@ -4,7 +4,7 @@
 #include <bson/bson.h>
 
 typedef enum {
-  FILTER_EXPR_FIELD_EQ,
+  FILTER_EXPR_FIELD,
   FILTER_EXPR_AND,
   FILTER_EXPR_OR,
   FILTER_EXPR_NOT
@@ -12,13 +12,22 @@ typedef enum {
 
 typedef struct FilterExpr FilterExpr;
 
+typedef enum {
+  FILTER_OP_EQ
+} FilterOp;
+
+typedef struct {
+  FilterOp op;
+  bson_value_t operand;
+} FilterCond;
+
 struct FilterExpr {
   FilterExprKind kind;
   union {
     struct {
       char *path;
-      bson_value_t val;
-    } eq;
+      FilterCond *cond;
+    } field;
     struct {
       FilterExpr **items;
       size_t count;
@@ -87,16 +96,18 @@ static bool val_equal(const bson_value_t *a, const bson_value_t *b) {
 
 static void ir_expr_free(FilterExpr *e) {
   if (!e) return;
-  if (e->kind == FILTER_EXPR_FIELD_EQ) {
-    bson_free(e->as.eq.path);
-    bson_value_destroy(&e->as.eq.val);
+  if (e->kind == FILTER_EXPR_FIELD) {
+    bson_free(e->as.field.path);
+    
+    bson_value_destroy(&e->as.field.cond->operand);
+    bson_free(e->as.field.cond);
   } else if (e->kind == FILTER_EXPR_AND || e->kind == FILTER_EXPR_OR) {
     for (size_t i = 0; i < e->as.list.count; i++) {
       ir_expr_free(e->as.list.items[i]);
     }
     bson_free(e->as.list.items);
   } else if (e->kind == FILTER_EXPR_NOT) {
-    expr_free(e->as.not_expr.child);
+    ir_expr_free(e->as.not_expr.child);
   }
   bson_free(e);
 }
@@ -187,9 +198,15 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
       node = bson_malloc0(sizeof(*node));
       if (!node) goto fail;
 
-      node->kind = FILTER_EXPR_FIELD_EQ;
-      node->as.eq.path = bson_strdup(key);
-      bson_value_copy(bson_iter_value(&it), &node->as.eq.val);
+      node->kind = FILTER_EXPR_FIELD;
+      node->as.field.path = bson_strdup(key);
+
+      FilterCond *cond = bson_malloc0(sizeof (*cond));
+      if (!cond) goto fail;
+
+      cond->op = FILTER_OP_EQ;
+      bson_value_copy(bson_iter_value(&it), &cond->operand);
+      node->as.field.cond = cond;
     }
     if (count == cap) {
       cap *= 2;
@@ -217,12 +234,15 @@ fail:
 static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
   if (!ir_expr) return -1;
 
-  if (ir_expr->kind == FILTER_EXPR_FIELD_EQ) {
+  if (ir_expr->kind == FILTER_EXPR_FIELD) {
     bson_iter_t it;
-    if (!bson_iter_init_find(&it, doc, ir_expr->as.eq.path)) {
+    if (!bson_iter_init_find(&it, doc, ir_expr->as.field.path)) {
       return 0;
     }
-    return val_equal(bson_iter_value(&it), &ir_expr->as.eq.val) ? 1 : 0;
+    FilterCond *cond = ir_expr->as.field.cond;
+    if (cond->op != FILTER_OP_EQ) return -1;
+
+    return val_equal(bson_iter_value(&it), &cond->operand) ? 1 : 0;
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {
