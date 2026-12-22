@@ -232,6 +232,90 @@ int main() {
     1
   );
 
+  /**
+   * Explicit $eq, $exists - only one operator per doc
+   */
+  RUN_CASE(
+    "top-level field - explicit $eq - matches when equal to expected value",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$eq\":2}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - explicit $eq - does not match when not equal to expected value",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$eq\":3}}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $exists - matches when key is found and value is true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$exists\":true}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $exists - matches when key is not found and value is false",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"c\":{\"$exists\":false}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $exists - does not match when key is found and value is false",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$exists\":false}}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $exists - does not match when key is not found and value is true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"c\":{\"$exists\":true}}"
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "operator doc - ignores all keys except first",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$exists\":true,\"$eq\":3}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "returns error if invalid operator is found",
+    cdb_match_eval(
+      "{\"a\",\"b\":3}",
+      "{\"a\":{\"$xyz\":true}}"
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "returns error if first key is non-operator",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"b\":3}}"
+    ),
+    -1
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }

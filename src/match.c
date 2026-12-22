@@ -13,7 +13,8 @@ typedef enum {
 typedef struct FilterExpr FilterExpr;
 
 typedef enum {
-  FILTER_OP_EQ
+  FILTER_OP_EQ,
+  FILTER_OP_EXISTS
 } FilterOp;
 
 typedef struct {
@@ -204,8 +205,26 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
       FilterCond *cond = bson_malloc0(sizeof (*cond));
       if (!cond) goto fail;
 
-      cond->op = FILTER_OP_EQ;
-      bson_value_copy(bson_iter_value(&it), &cond->operand);
+      if (BSON_ITER_HOLDS_DOCUMENT(&it)) {
+        bson_iter_t doc;
+        if (!bson_iter_recurse(&it, &doc)) goto fail;
+        bson_iter_next(&doc);
+        const char *op = bson_iter_key(&doc);
+        if (strcmp(op, "$exists") == 0) {
+          if (!BSON_ITER_HOLDS_BOOL(&doc)) goto fail;
+          cond->op = FILTER_OP_EXISTS;
+          bson_value_copy(bson_iter_value(&doc), &cond->operand);
+        } else if (strcmp(op, "$eq") == 0) {
+          cond->op = FILTER_OP_EQ;
+          bson_value_copy(bson_iter_value(&doc), &cond->operand);
+        } else {
+          // Currently all object values are interpreted as operator docs
+          goto fail;
+        }
+      } else {
+        cond->op = FILTER_OP_EQ;
+        bson_value_copy(bson_iter_value(&it), &cond->operand);
+      }
       node->as.field.cond = cond;
     }
     if (count == cap) {
@@ -236,13 +255,15 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
 
   if (ir_expr->kind == FILTER_EXPR_FIELD) {
     bson_iter_t it;
-    if (!bson_iter_init_find(&it, doc, ir_expr->as.field.path)) {
-      return 0;
-    }
+    bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
     FilterCond *cond = ir_expr->as.field.cond;
-    if (cond->op != FILTER_OP_EQ) return -1;
 
-    return val_equal(bson_iter_value(&it), &cond->operand) ? 1 : 0;
+    if (cond->op == FILTER_OP_EQ) {
+      if (!found) return 0;
+      return val_equal(bson_iter_value(&it), &cond->operand) ? 1 : 0;
+    } else if (cond->op == FILTER_OP_EXISTS) {
+      return found == cond->operand.value.v_bool ? 1 : 0;
+    }
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {
