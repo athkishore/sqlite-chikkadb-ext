@@ -27,7 +27,8 @@ struct FilterExpr {
   union {
     struct {
       char *path;
-      FilterCond *cond;
+      FilterCond *conds;
+      size_t cond_count;
     } field;
     struct {
       FilterExpr **items;
@@ -95,15 +96,19 @@ static bool val_equal(const bson_value_t *a, const bson_value_t *b) {
   }
 }
 
+static void cond_list_free(FilterCond *conds, size_t cond_count) {
+  if (!conds) return;
+  for (size_t i = 0; i < cond_count; i++) {
+    bson_value_destroy(&conds[i].operand);
+  }
+  bson_free(conds);
+}
+
 static void ir_expr_free(FilterExpr *e) {
   if (!e) return;
   if (e->kind == FILTER_EXPR_FIELD) {
     bson_free(e->as.field.path);
-    
-    if (e->as.field.cond) {
-      bson_value_destroy(&e->as.field.cond->operand);
-      bson_free(e->as.field.cond);
-    }
+    cond_list_free(e->as.field.conds, e->as.field.cond_count);
   } else if (e->kind == FILTER_EXPR_AND || e->kind == FILTER_EXPR_OR) {
     for (size_t i = 0; i < e->as.list.count; i++) {
       ir_expr_free(e->as.list.items[i]);
@@ -113,6 +118,63 @@ static void ir_expr_free(FilterExpr *e) {
     ir_expr_free(e->as.not_expr.child);
   }
   bson_free(e);
+}
+
+static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t *out_n) {
+  FilterCond *conds = NULL;
+  size_t cond_count = 0;
+
+  if (!BSON_ITER_HOLDS_DOCUMENT(it)) {
+    conds = bson_malloc(sizeof(*conds));
+    if (!conds) goto fail;
+
+    conds[0].op = FILTER_OP_EQ;
+
+    bson_iter_t it_copy = *it;
+    bson_value_copy(bson_iter_value(&it_copy), &conds[0].operand);
+    *out = conds;
+    *out_n = 1;
+    return true;
+  }
+
+  bson_iter_t sub;
+  if (!bson_iter_recurse(it, &sub)) goto fail;
+
+  size_t cap = 2;
+  conds = bson_malloc(cap * sizeof(*conds));
+  if (!conds) goto fail;
+
+  while (bson_iter_next(&sub)) {
+    const char *op = bson_iter_key(&sub);
+    FilterCond cond = {0};
+
+    if (strcmp(op, "$exists") == 0) {
+      if (!BSON_ITER_HOLDS_BOOL(&sub)) goto fail;
+      cond.op = FILTER_OP_EXISTS;
+      bson_value_copy(bson_iter_value(&sub), &cond.operand);
+    } else if (strcmp(op, "$eq") == 0) {
+      cond.op = FILTER_OP_EQ;
+      bson_value_copy(bson_iter_value(&sub), &cond.operand);
+    } else {
+      goto fail;
+    }
+
+    if (cond_count == cap) {
+      cap *= 2;
+      FilterCond *conds_new = bson_realloc(conds, cap * sizeof(*conds));
+      if (!conds_new) goto fail;
+      conds = conds_new;
+    }
+    conds[cond_count++] = cond;
+  }
+
+  *out = conds;
+  *out_n = cond_count;
+  return true;
+
+fail:
+  cond_list_free(conds, cond_count);
+  return false;
 }
 
 static FilterExpr *compile_filter_expr(const bson_t *flt);
@@ -198,36 +260,18 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
       node->kind = FILTER_EXPR_NOT;
       node->as.not_expr.child = child;
     } else {
+      FilterCond *conds = NULL;
+      size_t cond_count = 0;
+      bool rv = compile_field_conds(&it, &conds, &cond_count);
+
+      if (!rv) goto fail;
+
       node = bson_malloc0(sizeof(*node));
       if (!node) goto fail;
-
       node->kind = FILTER_EXPR_FIELD;
       node->as.field.path = bson_strdup(key);
-
-      FilterCond *cond = bson_malloc0(sizeof (*cond));
-      if (!cond) goto fail;
-
-      if (BSON_ITER_HOLDS_DOCUMENT(&it)) {
-        bson_iter_t doc;
-        if (!bson_iter_recurse(&it, &doc)) goto fail;
-        if (!bson_iter_next(&doc)) goto fail;
-        const char *op = bson_iter_key(&doc);
-        if (strcmp(op, "$exists") == 0) {
-          if (!BSON_ITER_HOLDS_BOOL(&doc)) goto fail;
-          cond->op = FILTER_OP_EXISTS;
-          bson_value_copy(bson_iter_value(&doc), &cond->operand);
-        } else if (strcmp(op, "$eq") == 0) {
-          cond->op = FILTER_OP_EQ;
-          bson_value_copy(bson_iter_value(&doc), &cond->operand);
-        } else {
-          // Currently all object values are interpreted as operator docs
-          goto fail;
-        }
-      } else {
-        cond->op = FILTER_OP_EQ;
-        bson_value_copy(bson_iter_value(&it), &cond->operand);
-      }
-      node->as.field.cond = cond;
+      node->as.field.conds = conds;
+      node->as.field.cond_count = cond_count;
     }
     if (count == cap) {
       cap *= 2;
@@ -258,14 +302,20 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
   if (ir_expr->kind == FILTER_EXPR_FIELD) {
     bson_iter_t it;
     bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
-    FilterCond *cond = ir_expr->as.field.cond;
-
-    if (cond->op == FILTER_OP_EQ) {
-      if (!found) return 0;
-      return val_equal(bson_iter_value(&it), &cond->operand) ? 1 : 0;
-    } else if (cond->op == FILTER_OP_EXISTS) {
-      return found == cond->operand.value.v_bool ? 1 : 0;
+    for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
+      FilterCond cond = ir_expr->as.field.conds[i];
+      if (cond.op == FILTER_OP_EQ) {
+        if (!found) return 0;
+        int r = val_equal(bson_iter_value(&it), &cond.operand);
+        if (!r) return 0;
+      } else if (cond.op == FILTER_OP_EXISTS) {
+        int r = found == cond.operand.value.v_bool ? 1 : 0;
+        if (!r) return 0;
+      } else {
+        return -1;
+      }
     }
+    return 1;
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {

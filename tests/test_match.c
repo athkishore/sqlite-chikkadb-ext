@@ -290,15 +290,6 @@ int main() {
   );
 
   RUN_CASE(
-    "operator doc - ignores all keys except first",
-    cdb_match_eval(
-      "{\"a\":2,\"b\":3}",
-      "{\"a\":{\"$exists\":true,\"$eq\":3}}"
-    ),
-    1
-  );
-
-  RUN_CASE(
     "returns error if invalid operator is found",
     cdb_match_eval(
       "{\"a\",\"b\":3}",
@@ -314,6 +305,24 @@ int main() {
       "{\"a\":{\"b\":3}}"
     ),
     -1
+  );
+
+  RUN_CASE(
+    "top-level field - multiple operators - mathces if every condition is true",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$exists\":true,\"$eq\":2}}"
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - multiple operators - does not match if any condition is false",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$exists\":true,\"$eq\":3}}"
+    ),
+    0
   );
 
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
