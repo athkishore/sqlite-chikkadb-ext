@@ -100,8 +100,10 @@ static void ir_expr_free(FilterExpr *e) {
   if (e->kind == FILTER_EXPR_FIELD) {
     bson_free(e->as.field.path);
     
-    bson_value_destroy(&e->as.field.cond->operand);
-    bson_free(e->as.field.cond);
+    if (e->as.field.cond) {
+      bson_value_destroy(&e->as.field.cond->operand);
+      bson_free(e->as.field.cond);
+    }
   } else if (e->kind == FILTER_EXPR_AND || e->kind == FILTER_EXPR_OR) {
     for (size_t i = 0; i < e->as.list.count; i++) {
       ir_expr_free(e->as.list.items[i]);
@@ -208,7 +210,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
       if (BSON_ITER_HOLDS_DOCUMENT(&it)) {
         bson_iter_t doc;
         if (!bson_iter_recurse(&it, &doc)) goto fail;
-        bson_iter_next(&doc);
+        if (!bson_iter_next(&doc)) goto fail;
         const char *op = bson_iter_key(&doc);
         if (strcmp(op, "$exists") == 0) {
           if (!BSON_ITER_HOLDS_BOOL(&doc)) goto fail;
@@ -315,8 +317,8 @@ int cdb_match_eval(const char *doc, const char *filter) {
   ir_expr_free(ir);
 
 end:
-  bson_destroy(bdoc);
-  bson_destroy(bflt);
+  if (bdoc) bson_destroy(bdoc);
+  if (bflt) bson_destroy(bflt);
   return res;
 }
 
