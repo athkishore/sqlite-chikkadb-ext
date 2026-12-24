@@ -17,6 +17,35 @@ typedef enum {
   FILTER_OP_EXISTS
 } FilterOp;
 
+#define FILTER_OP_COUNT (FILTER_OP_EXISTS + 1)
+
+#define VAL_TYPE_BIT(t) \
+  (((unsigned)(t) < 64u) ? (UINT64_C(1) << (unsigned)(t)) : UINT64_C(0))
+
+static const uint64_t FILTER_OP_ALLOWED_TYPES[FILTER_OP_COUNT] = {
+  [FILTER_OP_EQ] =
+    VAL_TYPE_BIT(BSON_TYPE_NULL)        |
+    VAL_TYPE_BIT(BSON_TYPE_BOOL)        |
+    VAL_TYPE_BIT(BSON_TYPE_UTF8)        |
+    VAL_TYPE_BIT(BSON_TYPE_OID)         |
+    VAL_TYPE_BIT(BSON_TYPE_INT32)       |
+    VAL_TYPE_BIT(BSON_TYPE_INT64)       |
+    VAL_TYPE_BIT(BSON_TYPE_DOUBLE),
+  
+  [FILTER_OP_EXISTS] =
+    VAL_TYPE_BIT(BSON_TYPE_BOOL),
+};
+
+typedef struct {
+  const char *name;
+  FilterOp op;
+} FilterOpNameEntry;
+
+static const FilterOpNameEntry FILTER_OP_NAMES[] = {
+  { "$eq",      FILTER_OP_EQ     },
+  { "$exists",  FILTER_OP_EXISTS },
+};
+
 typedef struct {
   FilterOp op;
   bson_value_t operand;
@@ -39,6 +68,29 @@ struct FilterExpr {
     } not_expr;
   } as;
 };
+
+static bool op_allows_type(FilterOp op, bson_type_t t) {
+  if ((unsigned)op >= FILTER_OP_COUNT) return false;
+  uint64_t bit = VAL_TYPE_BIT(t);
+  return bit != 0 && (FILTER_OP_ALLOWED_TYPES[op] & bit) != 0;
+}
+
+bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_op) {
+  if (!name || !operand || !out_op) return false;
+
+  size_t n = sizeof(FILTER_OP_NAMES) / sizeof(FILTER_OP_NAMES[0]);
+  for (size_t i = 0; i < n; i++) {
+    if (strcmp(FILTER_OP_NAMES[i].name, name) == 0) {
+      FilterOp op = FILTER_OP_NAMES[i].op;
+      if (!op_allows_type(op, operand->value_type)) {
+        return false;
+      }
+      *out_op = op;
+      return true;
+    }
+  }
+  return false;
+}
 
 static bool is_numeric(bson_type_t t) {
   return t == BSON_TYPE_DOUBLE || t == BSON_TYPE_INT32 || t == BSON_TYPE_INT64;
@@ -145,19 +197,14 @@ static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t 
   if (!conds) goto fail;
 
   while (bson_iter_next(&sub)) {
-    const char *op = bson_iter_key(&sub);
-    FilterCond cond = {0};
-
-    if (strcmp(op, "$exists") == 0) {
-      if (!BSON_ITER_HOLDS_BOOL(&sub)) goto fail;
-      cond.op = FILTER_OP_EXISTS;
-      bson_value_copy(bson_iter_value(&sub), &cond.operand);
-    } else if (strcmp(op, "$eq") == 0) {
-      cond.op = FILTER_OP_EQ;
-      bson_value_copy(bson_iter_value(&sub), &cond.operand);
-    } else {
+    FilterOp op;
+    if (!parse_op_name(bson_iter_key(&sub), bson_iter_value(&sub), &op)) {
       goto fail;
     }
+
+    FilterCond cond = {0};
+    cond.op = op;
+    bson_value_copy(bson_iter_value(&sub), &cond.operand);
 
     if (cond_count == cap) {
       cap *= 2;
