@@ -291,10 +291,17 @@ fail:
 static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
   (void)err;
   bson_iter_t it;
-  if (!bson_iter_init(&it, flt)) return NULL;
+  if (!bson_iter_init(&it, flt)) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_init failed on filter BSON");
+    return NULL;
+  }
 
   size_t cap = 4, count = 0;
   FilterExpr **items = bson_malloc(cap * sizeof(*items));
+  if (!items) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+    goto fail;
+  }
 
   while (bson_iter_next(&it)) {
     const char *key = bson_iter_key(&it);
@@ -302,27 +309,41 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
 
     if (strcmp(key, "$and") == 0) {
       node = compile_filter_expr_list(&it, FILTER_EXPR_AND, err);
-      if (!node) goto fail;
+      if (!node) {
+        cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing $and operand list");
+        goto fail;
+      }
     } else if (strcmp(key, "$or") == 0) {
       node = compile_filter_expr_list(&it, FILTER_EXPR_OR, err);
-      if (!node) goto fail;
+      if (!node) { 
+        cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing $or operand list");
+        goto fail;
+      }
     } else if (strcmp(key, "$not") == 0) {
       if (!BSON_ITER_HOLDS_DOCUMENT(&it)) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "$not requires an object operand");
         goto fail;
       }
       bson_t sub;
       const uint8_t *buf;
       uint32_t len;
       bson_iter_document(&it, &len, &buf);
-      if (!bson_init_static(&sub, buf, len)) goto fail;
+      if (!bson_init_static(&sub, buf, len)) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_init failed on $not operand");
+        goto fail;
+      }
       FilterExpr *child = compile_filter_expr(&sub, err);
       if (!child) {
+        cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing $not operand");
         goto fail;
       }
       bson_destroy(&sub);
 
       node = bson_malloc0(sizeof(*node));
-      if (!node) goto fail;
+      if (!node) {
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+        goto fail;
+      }
 
       node->kind = FILTER_EXPR_NOT;
       node->as.not_expr.child = child;
@@ -331,10 +352,16 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
       size_t cond_count = 0;
       bool rv = compile_field_conds(&it, &conds, &cond_count);
 
-      if (!rv) goto fail;
+      if (!rv) {
+        cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing field expression conditions");
+        goto fail;
+      }
 
       node = bson_malloc0(sizeof(*node));
-      if (!node) goto fail;
+      if (!node) {
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+        goto fail;
+      }
       node->kind = FILTER_EXPR_FIELD;
       node->as.field.path = bson_strdup(key);
       node->as.field.conds = conds;
@@ -344,13 +371,17 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
       cap *= 2;
       items = bson_realloc(items, cap * sizeof(*items));
       if (!items) {
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "realloc failure");
         goto fail;
       }
     }
     items[count++] = node;
   }
   FilterExpr *root = bson_malloc0(sizeof(*root));
-  if (!root) goto fail;
+  if (!root) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+    goto fail;
+  }
 
   root->kind = FILTER_EXPR_AND;
   root->as.list.items = items;
