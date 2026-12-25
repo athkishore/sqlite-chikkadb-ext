@@ -94,20 +94,30 @@ static bool op_allows_type(FilterOp op, bson_type_t t) {
   return bit != 0 && (FILTER_OP_ALLOWED_TYPES[op] & bit) != 0;
 }
 
-bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_op) {
-  if (!name || !operand || !out_op) return false;
+bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_op, CdbError *err) {
+  if (!name || !operand) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "missing operator or operand");
+    return false;
+  }
+  if (!out_op) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "invalid pointer");
+    return false;
+  }
 
   size_t n = sizeof(FILTER_OP_NAMES) / sizeof(FILTER_OP_NAMES[0]);
   for (size_t i = 0; i < n; i++) {
     if (strcmp(FILTER_OP_NAMES[i].name, name) == 0) {
       FilterOp op = FILTER_OP_NAMES[i].op;
       if (!op_allows_type(op, operand->value_type)) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operand type for %s", name);
         return false;
       }
       *out_op = op;
       return true;
     }
   }
+
+  cdb_err_set(err, CDB_ERR_BAD_VALUE, "inalid operator %s", name);
   return false;
 }
 
@@ -191,13 +201,16 @@ static void ir_expr_free(FilterExpr *e) {
   bson_free(e);
 }
 
-static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t *out_n) {
+static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t *out_n, CdbError *err) {
   FilterCond *conds = NULL;
   size_t cond_count = 0;
 
   if (!BSON_ITER_HOLDS_DOCUMENT(it)) {
     conds = bson_malloc(sizeof(*conds));
-    if (!conds) goto fail;
+    if (!conds) {
+      cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
+      goto fail;
+    }
 
     conds[0].op = FILTER_OP_EQ;
 
@@ -209,15 +222,22 @@ static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t 
   }
 
   bson_iter_t sub;
-  if (!bson_iter_recurse(it, &sub)) goto fail;
+  if (!bson_iter_recurse(it, &sub)) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_recurse failed on subdoc");
+    goto fail;
+  }
 
   size_t cap = 2;
   conds = bson_malloc(cap * sizeof(*conds));
-  if (!conds) goto fail;
+  if (!conds) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
+    goto fail;
+  }
 
   while (bson_iter_next(&sub)) {
     FilterOp op;
-    if (!parse_op_name(bson_iter_key(&sub), bson_iter_value(&sub), &op)) {
+    if (!parse_op_name(bson_iter_key(&sub), bson_iter_value(&sub), &op, err)) {
+      cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing operator");
       goto fail;
     }
 
@@ -228,7 +248,10 @@ static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t 
     if (cond_count == cap) {
       cap *= 2;
       FilterCond *conds_new = bson_realloc(conds, cap * sizeof(*conds));
-      if (!conds_new) goto fail;
+      if (!conds_new) {
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "realloc error");
+        goto fail;
+      }
       conds = conds_new;
     }
     conds[cond_count++] = cond;
@@ -249,13 +272,27 @@ static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExp
   size_t cap = 4, count = 0;
   FilterExpr **items = bson_malloc(cap * sizeof(*items));
 
-  if (!BSON_ITER_HOLDS_ARRAY(arr_it)) goto fail;
+  if (!items) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
+    goto fail;
+  }
+
+  if (!BSON_ITER_HOLDS_ARRAY(arr_it)) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "expected an array");
+    goto fail;
+  }
   
   bson_iter_t elem;
-  if (!bson_iter_recurse(arr_it, &elem)) goto fail;
+  if (!bson_iter_recurse(arr_it, &elem)) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_recurse failed on expression array");
+    goto fail;
+  }
 
   while (bson_iter_next(&elem)) {
-    if (!BSON_ITER_HOLDS_DOCUMENT(&elem)) goto fail;
+    if (!BSON_ITER_HOLDS_DOCUMENT(&elem)) {
+      cdb_err_set(err, CDB_ERR_BAD_VALUE, "expected an object");
+      goto fail;
+    }
 
     bson_t sub;
     const uint8_t *buf;
@@ -265,17 +302,26 @@ static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExp
     
     FilterExpr *child = compile_filter_expr(&sub, err);
     bson_destroy(&sub);
-    if (!child) goto fail;
+    if (!child) {
+      cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing expression");
+      goto fail;
+    }
 
     if (count == cap) {
       cap *= 2;
       items = bson_realloc(items, cap * sizeof(*items));
-      if (!items) goto fail;
+      if (!items) {
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "realloc error");
+        goto fail;
+      }
     }
     items[count++] = child;
   }
   FilterExpr *node = bson_malloc0(sizeof(*node));
-  if (!node) goto fail;
+  if (!node) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
+    goto fail;
+  }
 
   node->kind = kind;
   node->as.list.items = items;
@@ -299,7 +345,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
   size_t cap = 4, count = 0;
   FilterExpr **items = bson_malloc(cap * sizeof(*items));
   if (!items) {
-    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
     goto fail;
   }
 
@@ -341,7 +387,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
 
       node = bson_malloc0(sizeof(*node));
       if (!node) {
-        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
         goto fail;
       }
 
@@ -350,7 +396,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
     } else {
       FilterCond *conds = NULL;
       size_t cond_count = 0;
-      bool rv = compile_field_conds(&it, &conds, &cond_count);
+      bool rv = compile_field_conds(&it, &conds, &cond_count, err);
 
       if (!rv) {
         cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE, "failure parsing field expression conditions");
@@ -359,7 +405,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
 
       node = bson_malloc0(sizeof(*node));
       if (!node) {
-        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
         goto fail;
       }
       node->kind = FILTER_EXPR_FIELD;
@@ -371,7 +417,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
       cap *= 2;
       items = bson_realloc(items, cap * sizeof(*items));
       if (!items) {
-        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "realloc failure");
+        cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "realloc error");
         goto fail;
       }
     }
@@ -379,7 +425,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
   }
   FilterExpr *root = bson_malloc0(sizeof(*root));
   if (!root) {
-    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc failure");
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
     goto fail;
   }
 
