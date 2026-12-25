@@ -197,7 +197,7 @@ bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_
     }
   }
 
-  cdb_err_set(err, CDB_ERR_BAD_VALUE, "inalid operator %s", name);
+  cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator %s", name);
   return false;
 }
 
@@ -440,8 +440,11 @@ fail:
   return NULL;
 }
 
-static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
-  if (!ir_expr) return -1;
+static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbError *err) {
+  if (!ir_expr) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid pointer");
+    return -1;
+  }
 
   if (ir_expr->kind == FILTER_EXPR_FIELD) {
     bson_iter_t it;
@@ -456,6 +459,7 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
         int r = found == cond.operand.value.v_bool ? 1 : 0;
         if (!r) return 0;
       } else {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
         return -1;
       }
     }
@@ -463,23 +467,24 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr) {
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {
-      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i]);
+      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i], err);
       if (r <= 0) return r;
     }
     return 1;
   }
   if (ir_expr->kind == FILTER_EXPR_OR) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {
-      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i]);
+      int r = eval_ir_expr_match(doc, ir_expr->as.list.items[i], err);
       if (r < 0) return -1;
       if (r == 1) return 1;
     }
     return 0;
   }
   if (ir_expr->kind == FILTER_EXPR_NOT) {
-    int r = eval_ir_expr_match(doc, ir_expr->as.not_expr.child);
+    int r = eval_ir_expr_match(doc, ir_expr->as.not_expr.child, err);
     return (r < 0) ? -1 : (r ? 0 : 1);
   }
+  cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid filter IR node type: %d", ir_expr->kind);
   return -1;
 }
 
@@ -523,7 +528,7 @@ int cdb_match_eval(const char *doc, const char *filter, CdbError *err) {
   }
 
   FilterExpr *ir = compile_filter_expr(bflt, err);
-  res = ir ? eval_ir_expr_match(bdoc, ir) : -1;
+  res = ir ? eval_ir_expr_match(bdoc, ir, err) : -1;
   ir_expr_free(ir);
 
 end:
