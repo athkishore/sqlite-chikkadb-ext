@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <ctype.h>
 #include <bson/bson.h>
+#include <stdarg.h>
 
 typedef enum {
   FILTER_EXPR_FIELD,
@@ -68,6 +69,24 @@ struct FilterExpr {
     } not_expr;
   } as;
 };
+
+static void cdb_err_clear(CdbError *err) {
+  if (err) {
+    err->code = CDB_ERR_OK;
+    err->msg[0] = '\0';
+  }
+}
+
+static void cdb_err_set(CdbError *err, int code, const char *fmt, ...) {
+  if (!err) return;
+  if (err->code != CDB_ERR_OK) return;
+
+  err->code = code;
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(err->msg, sizeof(err->msg), fmt, args);
+  va_end(args);
+}
 
 static bool op_allows_type(FilterOp op, bson_type_t t) {
   if ((unsigned)op >= FILTER_OP_COUNT) return false;
@@ -224,9 +243,9 @@ fail:
   return false;
 }
 
-static FilterExpr *compile_filter_expr(const bson_t *flt);
+static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err);
 
-static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExprKind kind) {
+static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExprKind kind, CdbError *err) {
   size_t cap = 4, count = 0;
   FilterExpr **items = bson_malloc(cap * sizeof(*items));
 
@@ -244,7 +263,7 @@ static FilterExpr *compile_filter_expr_list(const bson_iter_t *arr_it, FilterExp
     bson_iter_document(&elem, &len, &buf);
     bson_init_static(&sub, buf, len);
     
-    FilterExpr *child = compile_filter_expr(&sub);
+    FilterExpr *child = compile_filter_expr(&sub, err);
     bson_destroy(&sub);
     if (!child) goto fail;
 
@@ -269,7 +288,8 @@ fail:
   return NULL;
 }
 
-static FilterExpr *compile_filter_expr(const bson_t *flt) {
+static FilterExpr *compile_filter_expr(const bson_t *flt, CdbError *err) {
+  (void)err;
   bson_iter_t it;
   if (!bson_iter_init(&it, flt)) return NULL;
 
@@ -281,10 +301,10 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
     FilterExpr *node = NULL;
 
     if (strcmp(key, "$and") == 0) {
-      node = compile_filter_expr_list(&it, FILTER_EXPR_AND);
+      node = compile_filter_expr_list(&it, FILTER_EXPR_AND, err);
       if (!node) goto fail;
     } else if (strcmp(key, "$or") == 0) {
-      node = compile_filter_expr_list(&it, FILTER_EXPR_OR);
+      node = compile_filter_expr_list(&it, FILTER_EXPR_OR, err);
       if (!node) goto fail;
     } else if (strcmp(key, "$not") == 0) {
       if (!BSON_ITER_HOLDS_DOCUMENT(&it)) {
@@ -295,7 +315,7 @@ static FilterExpr *compile_filter_expr(const bson_t *flt) {
       uint32_t len;
       bson_iter_document(&it, &len, &buf);
       if (!bson_init_static(&sub, buf, len)) goto fail;
-      FilterExpr *child = compile_filter_expr(&sub);
+      FilterExpr *child = compile_filter_expr(&sub, err);
       if (!child) {
         goto fail;
       }
@@ -392,8 +412,14 @@ static bool starts_with_object_brace(const char *s) {
   return *s == '{';
 }
 
-int cdb_match_eval(const char *doc, const char *filter) {
-  if (!doc || !filter) return -1;
+int cdb_match_eval(const char *doc, const char *filter, CdbError *err) {
+  cdb_err_clear(err);
+  int res;
+
+  if (!doc || !filter) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "doc and filter must be non-NULL JSON strings");
+    return -1;
+  }
 
   if (!starts_with_object_brace(doc) || !starts_with_object_brace(filter)) {
     return -1;
@@ -403,13 +429,23 @@ int cdb_match_eval(const char *doc, const char *filter) {
   bson_t *bdoc = bson_new_from_json((const uint8_t *)doc, -1, &doc_err);
   bson_t *bflt = bson_new_from_json((const uint8_t *)filter, -1, &flt_err);
 
-  int res;
-  if (!bdoc || !bflt) {
+  if (!bdoc) {
+    cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE,
+                "invalid document EJSON (bson domain %u, code %u): %s",
+                doc_err.domain, doc_err.code, doc_err.message);
     res = -1;
     goto end;
   }
 
-  FilterExpr *ir = compile_filter_expr(bflt);
+  if (!bflt) {
+    cdb_err_set(err, CDB_ERR_FAILED_TO_PARSE,
+                "invalid filter EJSON (bson domain %u, code %u): %s",
+                flt_err.domain, flt_err.code, flt_err.message);
+    res = -1;
+    goto end;
+  }
+
+  FilterExpr *ir = compile_filter_expr(bflt, err);
   res = ir ? eval_ir_expr_match(bdoc, ir) : -1;
   ir_expr_free(ir);
 
@@ -441,9 +477,16 @@ void cdb_match_sql(
     filter = (const char *)sqlite3_value_text(argv[1]);
   }
 
-  int matched = cdb_match_eval(doc, filter);
+  CdbError err;
+  int matched = cdb_match_eval(doc, filter, &err);
   if (matched < 0) {
-    sqlite3_result_error(ctx, "invalid document or filter", -1);
+    int code = (err.code != CDB_ERR_OK) ? err.code : CDB_ERR_BAD_VALUE;
+    char formatted[320];
+    const char *msg = err.msg[0] ? err.msg : "match evaluation failed";
+    snprintf(formatted, sizeof(formatted), "[CdbError %d] %s", code, msg);
+
+    sqlite3_result_error(ctx, formatted, -1);
+    sqlite3_result_error_code(ctx, code);
     return;
   }
 
