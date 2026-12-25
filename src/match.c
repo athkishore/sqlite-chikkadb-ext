@@ -94,33 +94,6 @@ static bool op_allows_type(FilterOp op, bson_type_t t) {
   return bit != 0 && (FILTER_OP_ALLOWED_TYPES[op] & bit) != 0;
 }
 
-bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_op, CdbError *err) {
-  if (!name || !operand) {
-    cdb_err_set(err, CDB_ERR_BAD_VALUE, "missing operator or operand");
-    return false;
-  }
-  if (!out_op) {
-    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "invalid pointer");
-    return false;
-  }
-
-  size_t n = sizeof(FILTER_OP_NAMES) / sizeof(FILTER_OP_NAMES[0]);
-  for (size_t i = 0; i < n; i++) {
-    if (strcmp(FILTER_OP_NAMES[i].name, name) == 0) {
-      FilterOp op = FILTER_OP_NAMES[i].op;
-      if (!op_allows_type(op, operand->value_type)) {
-        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operand type for %s", name);
-        return false;
-      }
-      *out_op = op;
-      return true;
-    }
-  }
-
-  cdb_err_set(err, CDB_ERR_BAD_VALUE, "inalid operator %s", name);
-  return false;
-}
-
 static bool is_numeric(bson_type_t t) {
   return t == BSON_TYPE_DOUBLE || t == BSON_TYPE_INT32 || t == BSON_TYPE_INT64;
 }
@@ -199,6 +172,33 @@ static void ir_expr_free(FilterExpr *e) {
     ir_expr_free(e->as.not_expr.child);
   }
   bson_free(e);
+}
+
+bool parse_op_name(const char *name, const bson_value_t *operand, FilterOp *out_op, CdbError *err) {
+  if (!name || !operand) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "missing operator or operand");
+    return false;
+  }
+  if (!out_op) {
+    cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "invalid pointer");
+    return false;
+  }
+
+  size_t n = sizeof(FILTER_OP_NAMES) / sizeof(FILTER_OP_NAMES[0]);
+  for (size_t i = 0; i < n; i++) {
+    if (strcmp(FILTER_OP_NAMES[i].name, name) == 0) {
+      FilterOp op = FILTER_OP_NAMES[i].op;
+      if (!op_allows_type(op, operand->value_type)) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operand type for %s", name);
+        return false;
+      }
+      *out_op = op;
+      return true;
+    }
+  }
+
+  cdb_err_set(err, CDB_ERR_BAD_VALUE, "inalid operator %s", name);
+  return false;
 }
 
 static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t *out_n, CdbError *err) {
