@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <bson/bson.h>
 #include <stdarg.h>
+#include <math.h>
 
 typedef enum {
   FILTER_EXPR_FIELD,
@@ -15,6 +16,11 @@ typedef struct FilterExpr FilterExpr;
 
 typedef enum {
   FILTER_OP_EQ,
+  FILTER_OP_NE,
+  FILTER_OP_GT,
+  FILTER_OP_GTE,
+  FILTER_OP_LT,
+  FILTER_OP_LTE,
   FILTER_OP_EXISTS
 } FilterOp;
 
@@ -23,18 +29,36 @@ typedef enum {
 #define VAL_TYPE_BIT(t) \
   (((unsigned)(t) < 64u) ? (UINT64_C(1) << (unsigned)(t)) : UINT64_C(0))
 
+static const int FILTER_OP_DEFAULT_ALLOWED = 
+  VAL_TYPE_BIT(BSON_TYPE_NULL)        |
+  VAL_TYPE_BIT(BSON_TYPE_BOOL)        |
+  VAL_TYPE_BIT(BSON_TYPE_UTF8)        |
+  VAL_TYPE_BIT(BSON_TYPE_OID)         |
+  VAL_TYPE_BIT(BSON_TYPE_INT32)       |
+  VAL_TYPE_BIT(BSON_TYPE_INT64)       |
+  VAL_TYPE_BIT(BSON_TYPE_DOUBLE);
+
 static const uint64_t FILTER_OP_ALLOWED_TYPES[FILTER_OP_COUNT] = {
-  [FILTER_OP_EQ] =
-    VAL_TYPE_BIT(BSON_TYPE_NULL)        |
-    VAL_TYPE_BIT(BSON_TYPE_BOOL)        |
-    VAL_TYPE_BIT(BSON_TYPE_UTF8)        |
-    VAL_TYPE_BIT(BSON_TYPE_OID)         |
-    VAL_TYPE_BIT(BSON_TYPE_INT32)       |
-    VAL_TYPE_BIT(BSON_TYPE_INT64)       |
-    VAL_TYPE_BIT(BSON_TYPE_DOUBLE),
+  [FILTER_OP_EQ] 
+    = FILTER_OP_DEFAULT_ALLOWED,
   
-  [FILTER_OP_EXISTS] =
-    VAL_TYPE_BIT(BSON_TYPE_BOOL),
+  [FILTER_OP_NE] 
+    = FILTER_OP_DEFAULT_ALLOWED,
+
+  [FILTER_OP_GT]
+    = FILTER_OP_DEFAULT_ALLOWED,
+
+  [FILTER_OP_GTE]
+    = FILTER_OP_DEFAULT_ALLOWED,
+
+  [FILTER_OP_LT]
+    = FILTER_OP_DEFAULT_ALLOWED,
+
+  [FILTER_OP_LTE]
+    = FILTER_OP_DEFAULT_ALLOWED,
+  
+  [FILTER_OP_EXISTS] 
+    = VAL_TYPE_BIT(BSON_TYPE_BOOL),
 };
 
 typedef struct {
@@ -43,8 +67,13 @@ typedef struct {
 } FilterOpNameEntry;
 
 static const FilterOpNameEntry FILTER_OP_NAMES[] = {
-  { "$eq",      FILTER_OP_EQ     },
-  { "$exists",  FILTER_OP_EXISTS },
+  { "$eq",      FILTER_OP_EQ      },
+  { "$ne",      FILTER_OP_NE      },
+  { "$gt",      FILTER_OP_GT      },
+  { "$gte",     FILTER_OP_GTE     },
+  { "$lt",      FILTER_OP_LT      },
+  { "$lte",     FILTER_OP_LTE     },
+  { "$exists",  FILTER_OP_EXISTS  },
 };
 
 typedef struct {
@@ -92,62 +121,6 @@ static bool op_allows_type(FilterOp op, bson_type_t t) {
   if ((unsigned)op >= FILTER_OP_COUNT) return false;
   uint64_t bit = VAL_TYPE_BIT(t);
   return bit != 0 && (FILTER_OP_ALLOWED_TYPES[op] & bit) != 0;
-}
-
-static bool is_numeric(bson_type_t t) {
-  return t == BSON_TYPE_DOUBLE || t == BSON_TYPE_INT32 || t == BSON_TYPE_INT64;
-}
-
-static double as_double(const bson_value_t *v) {
-  switch (v->value_type) {
-    case BSON_TYPE_DOUBLE:  return v->value.v_double;
-    case BSON_TYPE_INT32:   return (double)v->value.v_int32;
-    case BSON_TYPE_INT64:   return (double)v->value.v_int64;
-    default:                return 0.0;
-  }
-}
-
-static bool num_equal(const bson_value_t *a, const bson_value_t *b) {
-  if (!is_numeric(a->value_type) || !is_numeric(b->value_type)) {
-    return false;
-  }
-
-  if (a->value_type == BSON_TYPE_INT64 && b->value_type == BSON_TYPE_INT64) {
-    return a->value.v_int64 == b->value.v_int64;
-  }
-  if (a->value_type == BSON_TYPE_INT32 && b->value_type == BSON_TYPE_INT32) {
-    return a->value.v_int32 == b->value.v_int32;
-  }
-  return as_double(a) == as_double(b);
-}
-
-static bool val_equal(const bson_value_t *a, const bson_value_t *b) {
-  if (!a || !b) return false;
-  
-  if (is_numeric(a->value_type) && is_numeric(b->value_type)) {
-    return num_equal(a, b);
-  }
-
-  if (a->value_type != b->value_type) return false;
-
-  switch (a->value_type) {
-    case BSON_TYPE_NULL:
-      return true;
-
-    case BSON_TYPE_BOOL:
-      return a->value.v_bool == b->value.v_bool;
-
-    case BSON_TYPE_UTF8:
-      return a->value.v_utf8.len == b->value.v_utf8.len &&
-        memcmp(a->value.v_utf8.str, b->value.v_utf8.str, a->value.v_utf8.len) == 0;
-
-    case BSON_TYPE_OID:
-      return bson_oid_equal(&a->value.v_oid, &b->value.v_oid);
-
-    default:
-      return false;
-    
-  }
 }
 
 static void cond_list_free(FilterCond *conds, size_t cond_count) {
@@ -440,6 +413,111 @@ fail:
   return NULL;
 }
 
+static bool is_numeric(bson_type_t t) {
+  return t == BSON_TYPE_DOUBLE || t == BSON_TYPE_INT32 || t == BSON_TYPE_INT64;
+}
+
+static int bson_type_rank(bson_type_t t) {
+  switch (t) {
+    case BSON_TYPE_NULL:      return 1;
+    case BSON_TYPE_INT32:
+    case BSON_TYPE_INT64:
+    case BSON_TYPE_DOUBLE:    return 2;
+    case BSON_TYPE_UTF8:      return 3;
+    case BSON_TYPE_OID:       return 7;
+    case BSON_TYPE_BOOL:      return 8;
+    default:                  return 99; 
+  }
+}
+
+static double as_double(const bson_value_t *v) {
+  switch (v->value_type) {
+    case BSON_TYPE_DOUBLE:  return v->value.v_double;
+    case BSON_TYPE_INT32:   return (double)v->value.v_int32;
+    case BSON_TYPE_INT64:   return (double)v->value.v_int64;
+    default:                return 0.0;
+  }
+}
+
+static int num_cmp(const bson_value_t *a, const bson_value_t *b) {
+  if (a->value_type == BSON_TYPE_INT64 && b->value_type == BSON_TYPE_INT64) {
+    return (a->value.v_int64 < b->value.v_int64)
+      ? -1
+      : (a->value.v_int64 > b->value.v_int64)
+      ? 1
+      : 0;
+  }
+  if (a->value_type == BSON_TYPE_INT32 && b->value_type == BSON_TYPE_INT32) {
+    return (a->value.v_int32 < b->value.v_int32)
+      ? -1
+      : (a->value.v_int32 > b->value.v_int32)
+      ? 1
+      : 0;
+  }
+  if (a->value_type == BSON_TYPE_INT32 && b->value_type == BSON_TYPE_INT64) {
+    int64_t av = a->value.v_int32;
+    return (av < b->value.v_int64)
+      ? -1
+      : (av > b->value.v_int64)
+      ? 1
+      : 0;
+  }
+  if (a->value_type == BSON_TYPE_INT64 && b->value_type == BSON_TYPE_INT32) {
+    int64_t bv = b->value.v_int32;
+    return (a->value.v_int64)
+      ? -1
+      : (a->value.v_int64 > bv)
+      ? 1
+      : 0;
+  }
+
+  double da = as_double(a);
+  double db = as_double(b);
+
+  if (isnan(da) && isnan(db)) return 0;
+  if (isnan(da)) return -1;
+  if (isnan(db)) return 1;
+  return (da < db) ? -1 : (da > db ? 1 : 0);
+}
+
+static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
+  if (is_numeric(a->value_type) && is_numeric(b->value_type)) {
+    return num_cmp(a, b);
+  }
+
+  int ra = bson_type_rank(a->value_type);
+  int rb = bson_type_rank(b->value_type);
+  if (ra != rb) return (ra < rb) ? -1 : 1;
+
+  switch (a->value_type) {
+    case BSON_TYPE_NULL:
+      return 0;
+
+    case BSON_TYPE_UTF8: {
+      size_t min_len = a->value.v_utf8.len < b->value.v_utf8.len
+        ? a->value.v_utf8.len
+        : b->value.v_utf8.len;
+
+      int c = memcmp(a->value.v_utf8.str, b->value.v_utf8.str, min_len);
+      if (c != 0) return (c < 0) ? -1 : 1;
+      if (a->value.v_utf8.len == b->value.v_utf8.len) return 0;
+      return (a->value.v_utf8.len < b->value.v_utf8.len) ? -1 : 1;
+    }
+
+    case BSON_TYPE_OID: {
+      int c = memcmp(a->value.v_oid.bytes, b->value.v_oid.bytes, 12);
+      return (c < 0) ? -1 : (c > 0 ? 1 : 0);
+    }
+
+    case BSON_TYPE_BOOL:
+      if (a->value.v_bool == b->value.v_bool) return 0;
+      return a->value.v_bool ? 1 : -1;
+
+    default:
+      return 0;
+  }
+}
+
 static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbError *err) {
   if (!ir_expr) {
     cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid pointer");
@@ -451,16 +529,53 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
     bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
     for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
       FilterCond cond = ir_expr->as.field.conds[i];
-      if (cond.op == FILTER_OP_EQ) {
-        if (!found) return 0;
-        int r = val_equal(bson_iter_value(&it), &cond.operand);
-        if (!r) return 0;
-      } else if (cond.op == FILTER_OP_EXISTS) {
-        int r = found == cond.operand.value.v_bool ? 1 : 0;
-        if (!r) return 0;
-      } else {
-        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
-        return -1;
+
+      switch (cond.op) {
+        case FILTER_OP_EQ: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r != 0) return 0;
+          break;
+        }
+        case FILTER_OP_NE: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r == 0) return 0;
+          break;
+        }
+        case FILTER_OP_GT: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r <= 0) return 0;
+          break;
+        }
+        case FILTER_OP_GTE: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r < 0) return 0;
+          break;
+        }
+        case FILTER_OP_LT: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r >= 0) return 0;
+          break;
+        }
+        case FILTER_OP_LTE: {
+          if (!found) return 0;
+          int r = val_cmp(bson_iter_value(&it), &cond.operand);
+          if (r > 0) return 0;
+          break;
+        }
+        case FILTER_OP_EXISTS: {
+          int r = found == cond.operand.value.v_bool ? 1 : 0;
+          if (!r) return 0;
+          break;
+        }
+        default: {
+          cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+          return -1;
+        }
       }
     }
     return 1;
