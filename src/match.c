@@ -36,7 +36,9 @@ static const int FILTER_OP_DEFAULT_ALLOWED =
   VAL_TYPE_BIT(BSON_TYPE_OID)         |
   VAL_TYPE_BIT(BSON_TYPE_INT32)       |
   VAL_TYPE_BIT(BSON_TYPE_INT64)       |
-  VAL_TYPE_BIT(BSON_TYPE_DOUBLE);
+  VAL_TYPE_BIT(BSON_TYPE_DOUBLE)      |
+  VAL_TYPE_BIT(BSON_TYPE_ARRAY)       |
+  VAL_TYPE_BIT(BSON_TYPE_DOCUMENT);
 
 static const uint64_t FILTER_OP_ALLOWED_TYPES[FILTER_OP_COUNT] = {
   [FILTER_OP_EQ] 
@@ -424,8 +426,10 @@ static int bson_type_rank(bson_type_t t) {
     case BSON_TYPE_INT64:
     case BSON_TYPE_DOUBLE:    return 2;
     case BSON_TYPE_UTF8:      return 3;
-    case BSON_TYPE_OID:       return 7;
-    case BSON_TYPE_BOOL:      return 8;
+    case BSON_TYPE_DOCUMENT:  return 4;
+    case BSON_TYPE_ARRAY:     return 5;
+    case BSON_TYPE_OID:       return 6;
+    case BSON_TYPE_BOOL:      return 7;
     default:                  return 99; 
   }
 }
@@ -480,6 +484,58 @@ static int num_cmp(const bson_value_t *a, const bson_value_t *b) {
   return (da < db) ? -1 : (da > db ? 1 : 0);
 }
 
+static int val_cmp(const bson_value_t *a, const bson_value_t *b);
+
+static int array_cmp(const bson_value_t *a, const bson_value_t *b) {
+  bson_t aa, ab;
+  bson_init_static(&aa, a->value.v_doc.data, a->value.v_doc.data_len);
+  bson_init_static(&ab, b->value.v_doc.data, b->value.v_doc.data_len);
+
+  bson_iter_t ia, ib;
+  bson_iter_init(&ia, &aa);
+  bson_iter_init(&ib, &ab);
+
+  while (true) {
+    bool ha = bson_iter_next(&ia);
+    bool hb = bson_iter_next(&ib);
+    if (!ha && !hb) return 0;
+    if (!ha) return -1;
+    if (!hb) return 1;
+    int c = val_cmp(bson_iter_value(&ia), bson_iter_value(&ib));
+    if (c != 0) return c;
+  }
+}
+
+static int doc_cmp(const bson_value_t *a, const bson_value_t *b) {
+  bson_t da, db;
+  bson_init_static(&da, a->value.v_doc.data, a->value.v_doc.data_len);
+  bson_init_static(&db, b->value.v_doc.data, b->value.v_doc.data_len);
+
+  bson_iter_t ia, ib;
+  bson_iter_init(&ia, &da);
+  bson_iter_init(&ib, &db);
+
+  while (true) {
+    bool ha = bson_iter_next(&ia);
+    bool hb = bson_iter_next(&ib);
+    if (!ha && !hb) return 0;
+    if (!ha) return -1;
+    if (!hb) return 1;
+
+    int ta = bson_type_rank(bson_iter_value(&ia)->value_type);
+    int tb = bson_type_rank(bson_iter_value(&ib)->value_type);
+
+    if (ta < tb) return -1;
+    if (ta > tb) return 1;
+
+    int kc = strcmp(bson_iter_key(&ia), bson_iter_key(&ib));
+    if (kc != 0) return (kc < 0) ? -1 : 1;
+
+    int vc = val_cmp(bson_iter_value(&ia), bson_iter_value(&ib));
+    if (vc != 0) return vc;
+  }
+}
+
 static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
   if (is_numeric(a->value_type) && is_numeric(b->value_type)) {
     return num_cmp(a, b);
@@ -512,6 +568,12 @@ static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
     case BSON_TYPE_BOOL:
       if (a->value.v_bool == b->value.v_bool) return 0;
       return a->value.v_bool ? 1 : -1;
+
+    case BSON_TYPE_ARRAY:
+      return array_cmp(a, b);
+
+    case BSON_TYPE_DOCUMENT:
+      return doc_cmp(a, b);
 
     default:
       return 0;

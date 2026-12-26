@@ -473,6 +473,86 @@ int main() {
   );
 
   RUN_CASE(
+    "top-level field - $gt - array - matches when lexicographically greater than the opeerand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$gt\":[1,3,5]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - array - matches when starting elements are same but length is greater than that of operand",
+    cdb_match_eval(
+      "{\"a\":[2,4,1]}",
+      "{\"a\":{\"$gt\":[2,4]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - array - does not match when identical to the operand",
+    cdb_match_eval(
+      "{\"a\":[2,4,1]}",
+      "{\"a\":{\"$gt\":[2,4,1]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - array - does not match when lexicographically less than the operand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$gt\":[3]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - object - matches when first key's type has higher rank than in the operand",
+    cdb_match_eval(
+      "{\"a\":{\"x\":\"foo\"}}",
+      "{\"a\":{\"$gt\":{\"y\":1}}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - object - matches when first key is greater than that of operand",
+    cdb_match_eval(
+      "{\"a\":{\"x\":\"foo\"}}",
+      "{\"a\":{\"$gt\":{\"w\":\"foobar\"}}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - object - matches when type and key match but value is greater than that of operand",
+    cdb_match_eval(
+      "{\"a\":{\"x\":\"foo\"}}",
+      "{\"a\":{\"$gt\":{\"x\":\"abc\"}}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - object - matches when keys and values match but number of keys is greater than that of operand",
+    cdb_match_eval(
+      "{\"a\":{\"x\":\"foo\",\"y\":\"bar\"}}",
+      "{\"a\":{\"$gt\":{\"x\":\"foo\"}}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
     "top-level field - $gte - number - matches when greater than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
