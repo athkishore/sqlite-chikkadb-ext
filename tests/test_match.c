@@ -363,7 +363,7 @@ int main() {
    * TODO: Write test cases for each value type
    */
   RUN_CASE(
-    "top-level field - $ne - matches when not equal to operand",
+    "top-level field - $ne - number - matches when not equal to operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$ne\":3}}",
@@ -373,7 +373,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $ne - does not match when equal to operand",
+    "top-level field - $ne - number - does not match when equal to operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$ne\":2}}",
@@ -383,7 +383,67 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gt - matches when greater than operand",
+    "top-level field - $ne - null - matches when not equal to operand",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"a\":{\"$ne\":null}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - null - does not match when equal to operand",
+    cdb_match_eval(
+      "{\"a\":null}",
+      "{\"a\":{\"$ne\":null}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - null - does not match when field doesn't exist",
+    cdb_match_eval(
+      "{\"a\":null}",
+      "{\"b\":{\"$ne\":null}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - string - matches when not equal to operand",
+    cdb_match_eval(
+      "{\"a\":\"foo\"}",
+      "{\"a\":{\"$ne\":\"foobar\"}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - string - does not match when equal to operand",
+    cdb_match_eval(
+      "{\"a\":\"foo\"}",
+      "{\"a\":{\"$ne\":\"foo\"}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - bool - matches when not equal to operand",
+    cdb_match_eval(
+      "{\"a\":true}",
+      "{\"a\":{\"$ne\":false}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $gt - number - matches when greater than operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gt\":1}}",
@@ -393,7 +453,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gt - does not match when equal to the operand",
+    "top-level field - $gt - number - does not match when equal to the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gt\":2}}",
@@ -403,7 +463,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gt - does not match when less than the operand",
+    "top-level field - $gt - number - does not match when less than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gt\":3}}",
@@ -413,7 +473,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gte - matches when greater than the operand",
+    "top-level field - $gte - number - matches when greater than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gte\":1}}",
@@ -423,7 +483,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gte - matches when equal to the operand",
+    "top-level field - $gte - number - matches when equal to the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gte\":2}}",
@@ -433,7 +493,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $gte - does not match when less than the operand",
+    "top-level field - $gte - number - does not match when less than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$gte\":3}}",
@@ -443,7 +503,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $lt - matches when less than the operand",
+    "top-level field - $lt - number - matches when less than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lt\":3}}",
@@ -453,7 +513,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $lt - does not match when equal to the operand",
+    "top-level field - $lt - number - does not match when equal to the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lt\":2}}",
@@ -463,7 +523,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $lt - does not match when greater than the operand",
+    "top-level field - $lt - number - does not match when greater than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lt\":1}}",
@@ -473,7 +533,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $lte - matches when less than the operand",
+    "top-level field - $lte - number - matches when less than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lte\":3}}",
@@ -483,7 +543,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $lte - matches when equal to the operand",
+    "top-level field - $lte - number - matches when equal to the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lte\":2}}",
@@ -493,7 +553,7 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level-field - $lte - does not match when greater than the operand",
+    "top-level field - $lte - number - does not match when greater than the operand",
     cdb_match_eval(
       "{\"a\":2,\"b\":3}",
       "{\"a\":{\"$lte\":1}}",
