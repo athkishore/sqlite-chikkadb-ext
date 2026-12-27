@@ -592,6 +592,48 @@ static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
   }
 }
 
+static int eval_cond(const bson_value_t *actual, const FilterCond *c) {
+  switch (c->op) {
+    case FILTER_OP_EQ: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r != 0) ? 0 : 1;
+    }
+    case FILTER_OP_NE: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r == 0) ? 0 : 1;
+    }
+    case FILTER_OP_GT: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r <= 0) ? 0 : 1;
+    }
+    case FILTER_OP_GTE: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r < 0) ? 0 : 1;
+    }
+    case FILTER_OP_LT: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r >= 0) ? 0 : 1;
+    }
+    case FILTER_OP_LTE: {
+      if (!actual) return 0;
+      int r = val_cmp(actual, &c->operand);
+      return (r > 0) ? 0 : 1;
+    }
+    case FILTER_OP_EXISTS: {
+      bool found = !actual ? false : true;
+      int r = found == c->operand.value.v_bool ? 1 : 0;
+      return !r ? 0 : 1;
+    }
+    default:
+      return -1;
+  }
+}
+
 static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbError *err) {
   if (!ir_expr) {
     cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid pointer");
@@ -604,53 +646,12 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
     for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
       FilterCond cond = ir_expr->as.field.conds[i];
 
-      switch (cond.op) {
-        case FILTER_OP_EQ: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r != 0) return 0;
-          break;
-        }
-        case FILTER_OP_NE: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r == 0) return 0;
-          break;
-        }
-        case FILTER_OP_GT: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r <= 0) return 0;
-          break;
-        }
-        case FILTER_OP_GTE: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r < 0) return 0;
-          break;
-        }
-        case FILTER_OP_LT: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r >= 0) return 0;
-          break;
-        }
-        case FILTER_OP_LTE: {
-          if (!found) return 0;
-          int r = val_cmp(bson_iter_value(&it), &cond.operand);
-          if (r > 0) return 0;
-          break;
-        }
-        case FILTER_OP_EXISTS: {
-          int r = found == cond.operand.value.v_bool ? 1 : 0;
-          if (!r) return 0;
-          break;
-        }
-        default: {
-          cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
-          return -1;
-        }
+      int r = eval_cond(found ? bson_iter_value(&it) : NULL, &cond);
+      if (r < 0) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+        return -1;
       }
+      if (r == 0) return 0;
     }
     return 1;
   }
