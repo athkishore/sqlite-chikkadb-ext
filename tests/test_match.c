@@ -180,6 +180,26 @@ int main() {
   );
 
   RUN_CASE(
+    "top-level field - implicit $eq - matches when identical to object value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when keys are in a different order",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a\":{\"y\":2,\"x\":1}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
     "top-level implicit $and - matches when every condition is true",
     cdb_match_eval(
       "{\"a\":2,\"b\":3,\"c\":4}",
@@ -323,16 +343,6 @@ int main() {
     cdb_match_eval(
       "{\"a\",\"b\":3}",
       "{\"a\":{\"$xyz\":true}}",
-      NULL
-    ),
-    -1
-  );
-
-  RUN_CASE(
-    "returns error if first key is non-operator",
-    cdb_match_eval(
-      "{\"a\":2,\"b\":3}",
-      "{\"a\":{\"b\":3}}",
       NULL
     ),
     -1

@@ -180,7 +180,19 @@ static bool compile_field_conds(const bson_iter_t *it, FilterCond **out, size_t 
   FilterCond *conds = NULL;
   size_t cond_count = 0;
 
-  if (!BSON_ITER_HOLDS_DOCUMENT(it)) {
+  bson_iter_t lookahead_iter;
+  bool is_doc = BSON_ITER_HOLDS_DOCUMENT(it);
+  
+  if (is_doc && !bson_iter_recurse(it, &lookahead_iter)) {
+    cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_recurse failed on subdoc");
+    goto fail;
+  }
+
+  bool is_operator_doc = is_doc 
+    && bson_iter_next(&lookahead_iter) 
+    && bson_iter_key(&lookahead_iter)[0] == '$';
+  
+  if (!is_doc || !is_operator_doc) {
     conds = bson_malloc(sizeof(*conds));
     if (!conds) {
       cdb_err_set(err, CDB_ERR_INTERNAL_ERROR, "malloc error");
