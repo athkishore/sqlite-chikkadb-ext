@@ -200,6 +200,56 @@ int main() {
   );
 
   RUN_CASE(
+    "top-level field - implicit $eq - matches when identical to array value",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":[2,4]}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when not identical to array value",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":[2]}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when element equal to non-array value",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":2}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when no element equal to non-array value",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":3}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when element equal to non-array object value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
     "top-level implicit $and - matches when every condition is true",
     cdb_match_eval(
       "{\"a\":2,\"b\":3,\"c\":4}",
@@ -450,6 +500,46 @@ int main() {
       NULL
     ),
     1
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - array - matches when not identical to array operand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$ne\":[2]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - array - does not match when identical to array operand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$ne\":[2,4]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - array - matches when no element is equal to non-array operand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$ne\":3}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $ne - array - does not match when any element is equal to non-array operand",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$ne\":2}}",
+      NULL
+    ),
+    0
   );
 
   RUN_CASE(

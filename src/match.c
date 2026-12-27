@@ -651,7 +651,39 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
         cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
         return -1;
       }
-      if (r == 0) return 0;
+
+      if (found && BSON_ITER_HOLDS_ARRAY(&it) && cond.operand.value_type != BSON_TYPE_ARRAY) {
+        bson_iter_t elem;
+        if (!bson_iter_recurse(&it, &elem)) return 0;
+
+        if (cond.op == FILTER_OP_EXISTS) {
+          return found == cond.operand.value.v_bool ? 1 : 0;
+        }
+
+        if (cond.op == FILTER_OP_NE) {
+          while (bson_iter_next(&elem)) {
+            int r = eval_cond(bson_iter_value(&elem), &cond);
+            if (r == 0) return 0;
+            if (r == -1) {
+              cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+              return -1;
+            }
+          }
+        }
+
+        while (bson_iter_next(&elem)) {
+          int r = eval_cond(bson_iter_value(&elem), &cond);
+          if (r == 1) return 1;
+          if (r == -1) {
+            cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+            return -1;
+          }
+        }
+      }
+
+      if (r == 0) {
+        return 0;
+      }
     }
     return 1;
   }
