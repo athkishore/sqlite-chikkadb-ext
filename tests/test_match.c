@@ -742,6 +742,170 @@ int main() {
     0
   );
 
+  /**
+   * $in and $nin
+   */
+
+  RUN_CASE(
+    "top-level field - $in - returns error when operand is not an array",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$in\":2}",
+      NULL
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "top-level field - $in - does not match when field does not exist",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"b\":{\"$in\":[2]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level-field - $in - matches when non-array value equal to an element in operand array",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$in\":[2,4]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $in - matches when array value equal to an element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$in\":[[2,4],[3,5]]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $in - matches when array value has at least one element equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$in\":[2,5]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $in - does not match when non-array value is not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"a\":{\"$in\":[1,3]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $in - does not match when array value is not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$in\":[[1,3],[2,5]]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $in - does not match when array value does not have any element equal to some element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$in\":[3,5]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - returns error when operand is not an array",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"a\":{\"$nin\":3}}",
+      NULL
+    ),
+    -1
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - does not match when field does not exist",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"b\":{\"$nin\":[1,2]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - matches when non-array value is not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":2}",
+      "{\"a\":{\"$nin\":[1,3]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - matches when array value is not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$nin\":[[1,3],[2,5]]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - matches when array value does not have any element equal to some element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$nin\":[3,5]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - does not match when non-array value equal to an element in operand array",
+    cdb_match_eval(
+      "{\"a\":2,\"b\":3}",
+      "{\"a\":{\"$nin\":[2,4]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - does not match when array value equal to an element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$nin\":[[2,4],[3,5]]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - $nin - does not match when array value has at least one element equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[2,4]}",
+      "{\"a\":{\"$nin\":[2,5]}}",
+      NULL
+    ),
+    0
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }

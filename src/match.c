@@ -21,6 +21,8 @@ typedef enum {
   FILTER_OP_GTE,
   FILTER_OP_LT,
   FILTER_OP_LTE,
+  FILTER_OP_IN,
+  FILTER_OP_NIN,
   FILTER_OP_EXISTS
 } FilterOp;
 
@@ -58,6 +60,12 @@ static const uint64_t FILTER_OP_ALLOWED_TYPES[FILTER_OP_COUNT] = {
 
   [FILTER_OP_LTE]
     = FILTER_OP_DEFAULT_ALLOWED,
+
+  [FILTER_OP_IN]
+    = VAL_TYPE_BIT(BSON_TYPE_ARRAY),
+
+  [FILTER_OP_NIN]
+    = VAL_TYPE_BIT(BSON_TYPE_ARRAY),
   
   [FILTER_OP_EXISTS] 
     = VAL_TYPE_BIT(BSON_TYPE_BOOL),
@@ -75,6 +83,8 @@ static const FilterOpNameEntry FILTER_OP_NAMES[] = {
   { "$gte",     FILTER_OP_GTE     },
   { "$lt",      FILTER_OP_LT      },
   { "$lte",     FILTER_OP_LTE     },
+  { "$in",      FILTER_OP_IN      },
+  { "$nin",     FILTER_OP_NIN     },
   { "$exists",  FILTER_OP_EXISTS  },
 };
 
@@ -695,6 +705,66 @@ static int eval_cond(const bson_value_t *actual, const FilterCond *c) {
         }
       }
       return 0;
+    }
+    case FILTER_OP_IN: {
+      if (!actual) return 0;
+      if (c->operand.value_type != BSON_TYPE_ARRAY) return -1;
+      bson_t operand_arr;
+      bson_init_static(&operand_arr, c->operand.value.v_doc.data, c->operand.value.v_doc.data_len);
+
+      bson_iter_t operand_it;
+      if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+      while (bson_iter_next(&operand_it)) {
+        int r = val_cmp(actual, bson_iter_value(&operand_it));
+        if (r == 0) return 1;
+      }
+      if (actual->value_type == BSON_TYPE_ARRAY) {
+        bson_t actual_arr;
+        bson_init_static(&actual_arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+        
+        bson_iter_t actual_it;
+        if (!bson_iter_init(&actual_it, &actual_arr)) return -1;
+        while (bson_iter_next(&actual_it)) {
+          bson_iter_t operand_it;
+          if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+
+          while (bson_iter_next(&operand_it)) {
+            int r = val_cmp(bson_iter_value(&actual_it), bson_iter_value(&operand_it));
+            if (r == 0) return 1;
+          }
+        }
+      }
+      return 0;
+    }
+    case FILTER_OP_NIN: {
+      if (!actual) return 0;
+      if (c->operand.value_type != BSON_TYPE_ARRAY) return -1;
+      bson_t operand_arr;
+      bson_init_static(&operand_arr, c->operand.value.v_doc.data, c->operand.value.v_doc.data_len);
+
+      bson_iter_t operand_it;
+      if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+      while (bson_iter_next(&operand_it)) {
+        int r = val_cmp(actual, bson_iter_value(&operand_it));
+        if (r == 0) return 0;
+      }
+      if (actual->value_type == BSON_TYPE_ARRAY) {
+        bson_t actual_arr;
+        bson_init_static(&actual_arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t actual_it;
+        if (!bson_iter_init(&actual_it, &actual_arr)) return -1;
+        while (bson_iter_next(&actual_it)) {
+          bson_iter_t operand_it;
+          if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+
+          while (bson_iter_next(&operand_it)) {
+            int r = val_cmp(bson_iter_value(&actual_it), bson_iter_value(&operand_it));
+            if (r == 0) return 0;
+          }
+        }
+      }
+      return 1;
     }
     case FILTER_OP_EXISTS: {
       bool found = !actual ? false : true;
