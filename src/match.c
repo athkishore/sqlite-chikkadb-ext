@@ -597,32 +597,104 @@ static int eval_cond(const bson_value_t *actual, const FilterCond *c) {
     case FILTER_OP_EQ: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r != 0) ? 0 : 1;
+      if (r == 0) return 1;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r == 0) return 1;
+        }
+      }
+      return 0;
     }
     case FILTER_OP_NE: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r == 0) ? 0 : 1;
+      if (r == 0) return 0;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r == 0) return 0;
+        }
+      }
+      return 1;
     }
     case FILTER_OP_GT: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r <= 0) ? 0 : 1;
+      if (r > 0) return 1;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r > 0) return 1;
+        }
+      }
+      return 0;
     }
     case FILTER_OP_GTE: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r < 0) ? 0 : 1;
+      if (r >= 0) return 1;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r >= 0) return 1;
+        }
+      }
+      return 0;
     }
     case FILTER_OP_LT: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r >= 0) ? 0 : 1;
+      if (r < 0) return 1;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r < 0) return 1;
+        }
+      }
+      return 0;
     }
     case FILTER_OP_LTE: {
       if (!actual) return 0;
       int r = val_cmp(actual, &c->operand);
-      return (r > 0) ? 0 : 1;
+      if (r <= 0) return 1;
+      if (actual->value_type == BSON_TYPE_ARRAY && c->operand.value_type != BSON_TYPE_ARRAY) {
+        bson_t arr;
+        bson_init_static(&arr, actual->value.v_doc.data, actual->value.v_doc.data_len);
+
+        bson_iter_t it;
+        if (!bson_iter_init(&it, &arr)) return -1;
+        while (bson_iter_next(&it)) {
+          r = val_cmp(bson_iter_value(&it), &c->operand);
+          if (r <= 0) return 1;
+        }
+      }
+      return 0;
     }
     case FILTER_OP_EXISTS: {
       bool found = !actual ? false : true;
@@ -651,36 +723,6 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
         cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
         return -1;
       }
-
-      if (found && BSON_ITER_HOLDS_ARRAY(&it) && cond.operand.value_type != BSON_TYPE_ARRAY) {
-        bson_iter_t elem;
-        if (!bson_iter_recurse(&it, &elem)) return 0;
-
-        if (cond.op == FILTER_OP_EXISTS) {
-          return found == cond.operand.value.v_bool ? 1 : 0;
-        }
-
-        if (cond.op == FILTER_OP_NE) {
-          while (bson_iter_next(&elem)) {
-            int r = eval_cond(bson_iter_value(&elem), &cond);
-            if (r == 0) return 0;
-            if (r == -1) {
-              cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
-              return -1;
-            }
-          }
-        }
-
-        while (bson_iter_next(&elem)) {
-          int r = eval_cond(bson_iter_value(&elem), &cond);
-          if (r == 1) return 1;
-          if (r == -1) {
-            cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
-            return -1;
-          }
-        }
-      }
-
       if (r == 0) {
         return 0;
       }
