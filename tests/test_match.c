@@ -463,13 +463,13 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $ne - null - does not match when field doesn't exist",
+    "top-level field - $ne - null - matches when field doesn't exist",
     cdb_match_eval(
-      "{\"a\":null}",
+      "{\"a\":1}",
       "{\"b\":{\"$ne\":null}}",
       NULL
     ),
-    0
+    1
   );
 
   RUN_CASE(
@@ -974,6 +974,26 @@ int main() {
       NULL
     ),
     0
+  );
+
+  RUN_CASE(
+    "nested field in object - $ne - matches when inner field does not exist",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"b.x\":{\"$ne\":1}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object - $ne - matches when leaf field does not exist",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.z\":{\"$ne\":1}}",
+      NULL
+    ),
+    1
   );
 
   RUN_CASE(
