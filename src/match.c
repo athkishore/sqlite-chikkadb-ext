@@ -602,7 +602,72 @@ static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
   }
 }
 
-static int eval_cond(const bson_value_t *actual, const FilterCond *c) {
+typedef struct {
+  char *segment;
+  size_t segment_len;
+} PathSegment;
+
+typedef struct {
+  PathSegment *segments;
+  size_t count;
+  size_t cap;
+} SegmentedPath;
+
+static void path_segment_arr_free(PathSegment *segments, size_t count) {
+  if (!segments) return;
+
+  for (size_t i = 0; i < count; i++) {
+    bson_free(&segments[i].segment);
+  }
+  bson_free(segments);
+}
+
+static SegmentedPath *segment_path(char *path) {
+  size_t count = 0, cap = 2;
+  PathSegment *segments = bson_malloc(cap * sizeof(PathSegment));
+  if (!segments) goto fail;
+
+  char *rest = path;
+  if (!rest) goto fail;
+
+  while (rest && *rest != '\0') {
+    char *dot = strchr(rest, '.');
+    size_t seg_len = dot ? (size_t)(dot - rest) : strlen(rest);
+    char *segment = bson_malloc(seg_len + 1);
+    if (!segment) goto fail;
+
+    memcpy(segment, rest, seg_len);
+    segment[seg_len] = '\0';
+
+    rest = dot ? dot + 1 : NULL;
+
+    if (count == cap) {
+      cap *= 2;
+      PathSegment *temp = realloc(segments, sizeof(PathSegment) * cap);
+      if (!temp) goto fail;
+      segments = temp;
+    }
+
+    segments[count].segment = segment;
+    segments[count].segment_len = seg_len;
+    count++;
+  }
+
+  SegmentedPath *segmented_path = bson_malloc(sizeof(SegmentedPath));
+  if (!segmented_path) goto fail;
+
+  segmented_path->cap = cap;
+  segmented_path->count = count;
+  segmented_path->segments = segments;
+
+  return segmented_path;
+
+fail:
+  path_segment_arr_free(segments, count);
+  return NULL;
+}
+
+static int eval_cond_single_val(const bson_value_t *actual, const FilterCond *c) {
   switch (c->op) {
     case FILTER_OP_EQ: {
       if (!actual) return 0;
@@ -776,6 +841,16 @@ static int eval_cond(const bson_value_t *actual, const FilterCond *c) {
   }
 }
 
+static int eval_cond_all_targets(bson_iter_t *doc_it, const SegmentedPath *segmented_path, const FilterCond *cond) {
+  if (segmented_path->count <= 0) {
+    return -1;
+  }
+  bool found = bson_iter_find(doc_it, segmented_path->segments[0].segment);
+  int r = eval_cond_single_val(found ? bson_iter_value(doc_it) : NULL, cond);
+  return r;
+}
+
+
 static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbError *err) {
   if (!ir_expr) {
     cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid pointer");
@@ -783,14 +858,28 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
   }
 
   if (ir_expr->kind == FILTER_EXPR_FIELD) {
-    bson_iter_t it;
-    bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
-    for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
-      FilterCond cond = ir_expr->as.field.conds[i];
+    char *path = ir_expr->as.field.path;
+    // printf("%s\n", path);
+    SegmentedPath *segmented_path = segment_path(path);
+    // for (size_t i = 0; i < segmented_path->count; i++) {
+    //   printf("%s\n", segmented_path->segments[i].segment);
+    // }
+    if (!segmented_path) {
+      cdb_err_set(err, CDB_ERR_BAD_VALUE, "failed to parse path %s", path);
+      return -1;
+    }
 
-      int r = eval_cond(found ? bson_iter_value(&it) : NULL, &cond);
+    for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
+      bson_iter_t doc_it;
+      if (!bson_iter_init(&doc_it, doc)) {
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_init failed");
+        return -1;
+      }
+      
+      FilterCond cond = ir_expr->as.field.conds[i];
+      int r = eval_cond_all_targets(&doc_it, segmented_path, &cond);
       if (r < 0) {
-        cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+        cdb_err_set(err, CDB_ERR_BAD_VALUE, "match evaluation failed for path: %s", path);
         return -1;
       }
       if (r == 0) {
@@ -798,6 +887,23 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
       }
     }
     return 1;
+
+
+    // bson_iter_t it;
+    // bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
+    // for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
+    //   FilterCond cond = ir_expr->as.field.conds[i];
+
+    //   int r = eval_cond_single_val(found ? bson_iter_value(&it) : NULL, &cond);
+    //   if (r < 0) {
+    //     cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
+    //     return -1;
+    //   }
+    //   if (r == 0) {
+    //     return 0;
+    //   }
+    // }
+    // return 1;
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {
