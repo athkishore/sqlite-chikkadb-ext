@@ -906,6 +906,56 @@ int main() {
     0
   );
 
+  RUN_CASE(
+    "nested field in object - implicit $eq - matches when equal to operand value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":1}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object - implicit $eq - does not match when not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":2}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - implicit $eq - does not match when leaf field does not exist",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.z\":1}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - implicit $eq - does not match when inner field does not exist",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"b.x\":1}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - implicit $eq - does not match when inner field is not an array or object",
+    cdb_match_eval(
+      "{\"a\":1}",
+      "{\"a.x\":1}",
+      NULL
+    ),
+    0
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }

@@ -841,12 +841,53 @@ static int eval_cond_single_val(const bson_value_t *actual, const FilterCond *c)
   }
 }
 
+static int eval_cond_walk(
+  bson_iter_t *cur_it,
+  const SegmentedPath *segmented_path,
+  size_t path_idx,
+  const FilterCond *cond
+) {
+  char *next_seg = segmented_path->segments[path_idx].segment;
+  if (!next_seg || next_seg[0] == '\0') return -1;
+
+  if (path_idx < segmented_path->count - 1) {
+    bool found = bson_iter_find(cur_it, next_seg);
+    if (!found) return 0;
+
+    if (BSON_ITER_HOLDS_ARRAY(cur_it)) {
+      bson_iter_t arr_it;
+      if (!bson_iter_recurse(cur_it, &arr_it)) {
+        return -1;
+      }
+      while (bson_iter_next(&arr_it)) {
+        int r = eval_cond_walk(&arr_it, segmented_path, path_idx + 1, cond);
+        if (r == 1) return 1;
+      }
+    } else if (BSON_ITER_HOLDS_DOCUMENT(cur_it)) {
+      bson_iter_t subdoc_it;
+      if (!bson_iter_recurse(cur_it, &subdoc_it)) {
+        return -1;
+      }
+      int r = eval_cond_walk(&subdoc_it, segmented_path, path_idx + 1, cond);
+      if (r == 1) return 1;
+    } else {
+      return 0;
+    }
+  } else {
+    bool found = bson_iter_find(cur_it, next_seg);
+    int r = eval_cond_single_val(found ? bson_iter_value(cur_it) : NULL, cond);
+    return r;
+  }
+  return 0;
+}
+
 static int eval_cond_all_targets(bson_iter_t *doc_it, const SegmentedPath *segmented_path, const FilterCond *cond) {
   if (segmented_path->count <= 0) {
     return -1;
   }
-  bool found = bson_iter_find(doc_it, segmented_path->segments[0].segment);
-  int r = eval_cond_single_val(found ? bson_iter_value(doc_it) : NULL, cond);
+  // bool found = bson_iter_find(doc_it, segmented_path->segments[0].segment);
+  // int r = eval_cond_single_val(found ? bson_iter_value(doc_it) : NULL, cond);
+  int r = eval_cond_walk(doc_it, segmented_path, 0, cond);
   return r;
 }
 
@@ -875,7 +916,7 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
         cdb_err_set(err, CDB_ERR_BAD_VALUE, "bson_iter_init failed");
         return -1;
       }
-      
+
       FilterCond cond = ir_expr->as.field.conds[i];
       int r = eval_cond_all_targets(&doc_it, segmented_path, &cond);
       if (r < 0) {
