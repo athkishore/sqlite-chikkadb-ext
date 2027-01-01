@@ -1207,6 +1207,29 @@ int main() {
   );
 
   RUN_CASE(
+    "specific element in array field - $ne - matches when specified element does not exist and operand value is not null",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.3\":{\"$ne\":2}}",
+      NULL
+    ),
+    1
+  );
+
+  /**
+   * This behaviour is different from MongoDB which doesn't interpret out of bounds index references as null
+   */
+  RUN_CASE(
+    "specific element in array field - $ne - does not match when specified element does not exist and operand value is null",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.3\":{\"$ne\":null}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
     "specific element in array field - $nin - matches when specified element not equal to any element in operand array",
     cdb_match_eval(
       "{\"a\":[5,3,2]}",
