@@ -841,17 +841,28 @@ static int eval_cond_single_val(const bson_value_t *actual, const FilterCond *c)
   }
 }
 
+static bool parse_array_index(const char *seg, size_t len, size_t *out_idx) {
+  if (len == 0) return false;
+  size_t idx = 0;
+  for (size_t i = 0; i < len; i++) {
+    if (seg[i] < '0' || seg[i] > '9') return false;
+    idx = idx * 10 + (size_t)(seg[i] - '0');
+  }
+  *out_idx = idx;
+  return true;
+}
+
 static int eval_cond_walk(
   bson_iter_t *cur_it,
   const SegmentedPath *segmented_path,
   size_t path_idx,
   const FilterCond *cond
 ) {
-  char *next_seg = segmented_path->segments[path_idx].segment;
-  if (!next_seg || next_seg[0] == '\0') return -1;
+  char *seg = segmented_path->segments[path_idx].segment;
+  if (!seg || seg[0] == '\0') return -1;
 
   if (path_idx < segmented_path->count - 1) {
-    bool found = bson_iter_find(cur_it, next_seg);
+    bool found = bson_iter_find(cur_it, seg);
     if (!found) return 0;
 
     if (BSON_ITER_HOLDS_ARRAY(cur_it)) {
@@ -859,6 +870,38 @@ static int eval_cond_walk(
       if (!bson_iter_recurse(cur_it, &arr_it)) {
         return -1;
       }
+      char *next_seg = segmented_path->segments[path_idx + 1].segment;
+      size_t next_seg_len = segmented_path->segments[path_idx + 1].segment_len;
+
+      size_t want_idx = 0;
+      bool is_index = parse_array_index(next_seg, next_seg_len, &want_idx);
+
+      if (is_index) {
+        bool found = bson_iter_find(&arr_it, next_seg);
+        if (path_idx < segmented_path->count - 2) {
+          /**
+           * If the array field segment is not the penultimate
+           * segment, further walk is needed
+           */
+          bson_iter_t elem_it;
+          if (!BSON_ITER_HOLDS_DOCUMENT(&arr_it)) {
+            return 0;
+          }
+          if (!bson_iter_recurse(&arr_it, &elem_it)) {
+            return -1;
+          }
+          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 2, cond);
+          return r;
+        } else {
+          /**
+           * If the array field segment is the penultimate segment,
+           * final eval should be done on the specified element
+           */
+          int r = eval_cond_single_val(found ? bson_iter_value(&arr_it) : NULL, cond);
+          return r;
+        }
+      }
+
       while (bson_iter_next(&arr_it)) {
         if (BSON_ITER_HOLDS_DOCUMENT(&arr_it)) {
           bson_iter_t elem_it;
@@ -881,7 +924,7 @@ static int eval_cond_walk(
       return 0;
     }
   } else {
-    bool found = bson_iter_find(cur_it, next_seg);
+    bool found = bson_iter_find(cur_it, seg);
     int r = eval_cond_single_val(found ? bson_iter_value(cur_it) : NULL, cond);
     return r;
   }

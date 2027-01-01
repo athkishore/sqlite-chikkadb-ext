@@ -986,6 +986,46 @@ int main() {
     0
   );
 
+  RUN_CASE(
+    "specific element in array field - implicit $eq - matches when specified element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.1\":3}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "specific element in array field - implicit $eq - does not match when specified element not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.0\":3}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "Nested field in specific element in array - implicit $eq - matches when nested field in specified element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":3,\"y\":4},{\"x\":1,\"y\":2}]}",
+      "{\"a.0.x\":3}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "Nested field in specific element in array - implicit $eq - does not match when nested field in specified element not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":3,\"y\":4},{\"x\":1,\"y\":2}]}",
+      "{\"a.0.x\":1}",
+      NULL
+    ),
+    0
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }
