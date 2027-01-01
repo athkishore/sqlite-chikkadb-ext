@@ -860,9 +860,16 @@ static int eval_cond_walk(
         return -1;
       }
       while (bson_iter_next(&arr_it)) {
-        int r = eval_cond_walk(&arr_it, segmented_path, path_idx + 1, cond);
-        if (r == 1) return 1;
+        if (BSON_ITER_HOLDS_DOCUMENT(&arr_it)) {
+          bson_iter_t elem_it;
+          if (!bson_iter_recurse(&arr_it, &elem_it)) {
+            return -1;
+          }
+          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 1, cond);
+          if (r == 1) return 1;
+        }
       }
+      return 0;
     } else if (BSON_ITER_HOLDS_DOCUMENT(cur_it)) {
       bson_iter_t subdoc_it;
       if (!bson_iter_recurse(cur_it, &subdoc_it)) {

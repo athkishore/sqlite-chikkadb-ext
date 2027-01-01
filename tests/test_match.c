@@ -956,6 +956,36 @@ int main() {
     0
   );
 
+  RUN_CASE(
+    "nested field in array elements - implicit $eq - matches when field in any element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":1}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in array elements - implicit $eq - does not match when field in no element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":5}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in array elements - implicit $eq - does not match when elements are not objects",
+    cdb_match_eval(
+      "{\"a\":[1,2]}",
+      "{\"a.x\":1}",
+      NULL
+    ),
+    0
+  );
+
   printf("tests run: %d\ntests failed: %d\n", g_tests_run, g_tests_failed);
   return 0;
 }
