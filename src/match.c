@@ -884,7 +884,7 @@ static int eval_cond_walk(
            * segment, further walk is needed
            */
           bson_iter_t elem_it;
-          if (!BSON_ITER_HOLDS_DOCUMENT(&arr_it)) {
+          if (!BSON_ITER_HOLDS_DOCUMENT(&arr_it) && !BSON_ITER_HOLDS_ARRAY(&arr_it)) {
             return 0;
           }
           if (!bson_iter_recurse(&arr_it, &elem_it)) {

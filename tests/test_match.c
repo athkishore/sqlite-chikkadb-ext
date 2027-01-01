@@ -1007,7 +1007,17 @@ int main() {
   );
 
   RUN_CASE(
-    "Nested field in specific element in array - implicit $eq - matches when nested field in specified element equal to operand value",
+    "specific element in array field - implicit $eq - does not match when no element exists at index",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.3\":2}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in specific element in array - implicit $eq - matches when nested field in specified element equal to operand value",
     cdb_match_eval(
       "{\"a\":[{\"x\":3,\"y\":4},{\"x\":1,\"y\":2}]}",
       "{\"a.0.x\":3}",
@@ -1017,10 +1027,30 @@ int main() {
   );
 
   RUN_CASE(
-    "Nested field in specific element in array - implicit $eq - does not match when nested field in specified element not equal to operand value",
+    "nested field in specific element in array - implicit $eq - does not match when nested field in specified element not equal to operand value",
     cdb_match_eval(
       "{\"a\":[{\"x\":3,\"y\":4},{\"x\":1,\"y\":2}]}",
       "{\"a.0.x\":1}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "specific element in nested arrays - implicit $eq - matches when specified element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[[1,2],[3,4]]}",
+      "{\"a.1.1\":4}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "specific element in nested arrays - implicit $eq - does not match when specified element not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[[1,2],[3,4]]}",
+      "{\"a.0.0\":4}",
       NULL
     ),
     0
