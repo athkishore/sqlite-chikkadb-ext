@@ -463,13 +463,13 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $ne - null - matches when field doesn't exist",
+    "top-level field - $ne - null - does not match when field doesn't exist",
     cdb_match_eval(
       "{\"a\":1}",
       "{\"b\":{\"$ne\":null}}",
       NULL
     ),
-    1
+    0
   );
 
   RUN_CASE(
@@ -837,13 +837,13 @@ int main() {
   );
 
   RUN_CASE(
-    "top-level field - $nin - does not match when field does not exist",
+    "top-level field - $nin - matches when field does not exist and operand array does not contain null",
     cdb_match_eval(
       "{\"a\":2}",
       "{\"b\":{\"$nin\":[1,2]}}",
       NULL
     ),
-    0
+    1
   );
 
   RUN_CASE(
@@ -977,7 +977,7 @@ int main() {
   );
 
   RUN_CASE(
-    "nested field in object - $ne - matches when inner field does not exist",
+    "nested field in object - $ne - matches when inner field does not exist and operand value is not null",
     cdb_match_eval(
       "{\"a\":{\"x\":1,\"y\":2}}",
       "{\"b.x\":{\"$ne\":1}}",
@@ -987,13 +987,33 @@ int main() {
   );
 
   RUN_CASE(
-    "nested field in object - $ne - matches when leaf field does not exist",
+    "nested field in object - $ne - does not match when inner field does not exist and operand value is null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"b.x\":{\"$ne\":null}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - $ne - matches when leaf field does not exist and operand value is not null",
     cdb_match_eval(
       "{\"a\":{\"x\":1,\"y\":2}}",
       "{\"a.z\":{\"$ne\":1}}",
       NULL
     ),
     1
+  );
+
+  RUN_CASE(
+    "nested field in object - $ne - does not match when leaf field does not exist and operand value is not null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.z\":{\"$ne\":null}}",
+      NULL
+    ),
+    0
   );
 
   RUN_CASE(
@@ -1014,6 +1034,56 @@ int main() {
       NULL
     ),
     0
+  );
+
+  RUN_CASE(
+    "nested field in object - $nin - matches when inner field does not exist and operand array does not contain null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"b.x\":{\"$nin\":[1,2]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object - $nin - matches when leaf field does not exist and operand array does not contain null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.z\":{\"$nin\":[1,2]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object - $nin - does not match when inner field does not exist and operand array conatins null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"b.x\":{\"$nin\":[null]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - $nin - does not match when leaf field does not exist and operand array contains null",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.z\":{\"$nin\":[null]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - $gt - matches when greater than operand value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":{\"$gt\":0}}",
+      NULL
+    ),
+    1
   );
 
   RUN_CASE(

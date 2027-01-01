@@ -688,7 +688,7 @@ static int eval_cond_single_val(const bson_value_t *actual, const FilterCond *c)
     }
     case FILTER_OP_NE: {
       if (!actual) {
-        if (c->operand.value_type == NULL) {
+        if (c->operand.value_type == BSON_TYPE_NULL) {
           return 0;
         } else {
           return 1;
@@ -808,8 +808,20 @@ static int eval_cond_single_val(const bson_value_t *actual, const FilterCond *c)
       return 0;
     }
     case FILTER_OP_NIN: {
-      if (!actual) return 0;
       if (c->operand.value_type != BSON_TYPE_ARRAY) return -1;
+      if (!actual) {
+        bson_t operand_arr;
+        bson_init_static(&operand_arr, c->operand.value.v_doc.data, c->operand.value.v_doc.data_len);
+
+        bson_iter_t operand_it;
+        if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+        while (bson_iter_next(&operand_it)) {
+          if (bson_iter_type(&operand_it) == BSON_TYPE_NULL) {
+            return 0;
+          }
+        }
+        return 1;
+      }
       bson_t operand_arr;
       bson_init_static(&operand_arr, c->operand.value.v_doc.data, c->operand.value.v_doc.data_len);
 
@@ -870,7 +882,28 @@ static int eval_cond_walk(
 
   if (path_idx < segmented_path->count - 1) {
     bool found = bson_iter_find(cur_it, seg);
-    if (!found) return !negate_result ? 0 : 1;
+    if (!found) {
+      if (negate_result) {
+        if (cond->operand.value_type == BSON_TYPE_NULL) {
+          return 0;
+        }
+        if (cond->operand.value_type == BSON_TYPE_ARRAY) {
+          bson_t operand_arr;
+          bson_init_static(&operand_arr, cond->operand.value.v_doc.data, cond->operand.value.v_doc.data_len);
+
+          bson_iter_t operand_it;
+          if (!bson_iter_init(&operand_it, &operand_arr)) return -1;
+
+          while (bson_iter_next(&operand_it)) {
+            if (bson_iter_type(&operand_it) == BSON_TYPE_NULL) {
+              return 0;
+            }
+          }
+        }
+        return 1;
+      }
+      return 0;
+    }
 
     if (BSON_ITER_HOLDS_ARRAY(cur_it)) {
       bson_iter_t arr_it;
