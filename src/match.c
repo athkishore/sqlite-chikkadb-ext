@@ -856,7 +856,8 @@ static int eval_cond_walk(
   bson_iter_t *cur_it,
   const SegmentedPath *segmented_path,
   size_t path_idx,
-  const FilterCond *cond
+  const FilterCond *cond,
+  bool negate_result
 ) {
   char *seg = segmented_path->segments[path_idx].segment;
   if (!seg || seg[0] == '\0') return -1;
@@ -885,13 +886,18 @@ static int eval_cond_walk(
            */
           bson_iter_t elem_it;
           if (!BSON_ITER_HOLDS_DOCUMENT(&arr_it) && !BSON_ITER_HOLDS_ARRAY(&arr_it)) {
-            return 0;
+            return !negate_result ? 0 : 1;
           }
           if (!bson_iter_recurse(&arr_it, &elem_it)) {
             return -1;
           }
-          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 2, cond);
-          return r;
+          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 2, cond, negate_result);
+          if (r == -1) return -1;
+          if (negate_result && r == 0) {
+            return 0;
+          } else if (!negate_result && r == 1) {
+            return 1;
+          }
         } else {
           /**
            * If the array field segment is the penultimate segment,
@@ -908,36 +914,44 @@ static int eval_cond_walk(
           if (!bson_iter_recurse(&arr_it, &elem_it)) {
             return -1;
           }
-          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 1, cond);
-          if (r == 1) return 1;
+          int r = eval_cond_walk(&elem_it, segmented_path, path_idx + 1, cond, negate_result);
+          if (r == -1) return -1;
+          if (negate_result && r == 0) {
+            return 0;
+          } else if (!negate_result && r == 1) {
+            return 1;
+          }
         }
       }
-      return 0;
+      return !negate_result ? 0 : 1;
     } else if (BSON_ITER_HOLDS_DOCUMENT(cur_it)) {
       bson_iter_t subdoc_it;
       if (!bson_iter_recurse(cur_it, &subdoc_it)) {
         return -1;
       }
-      int r = eval_cond_walk(&subdoc_it, segmented_path, path_idx + 1, cond);
-      if (r == 1) return 1;
+      int r = eval_cond_walk(&subdoc_it, segmented_path, path_idx + 1, cond, negate_result);
+      return r;
     } else {
-      return 0;
+      return !negate_result ? 0 : 1;
     }
   } else {
     bool found = bson_iter_find(cur_it, seg);
     int r = eval_cond_single_val(found ? bson_iter_value(cur_it) : NULL, cond);
     return r;
   }
-  return 0;
 }
 
 static int eval_cond_all_targets(bson_iter_t *doc_it, const SegmentedPath *segmented_path, const FilterCond *cond) {
   if (segmented_path->count <= 0) {
     return -1;
   }
-  // bool found = bson_iter_find(doc_it, segmented_path->segments[0].segment);
-  // int r = eval_cond_single_val(found ? bson_iter_value(doc_it) : NULL, cond);
-  int r = eval_cond_walk(doc_it, segmented_path, 0, cond);
+  bool negate_result;
+  switch (cond->op) {
+    case FILTER_OP_NE:  negate_result = true; break;
+    case FILTER_OP_NIN: negate_result = true; break;
+    default:            negate_result = false;
+  }
+  int r = eval_cond_walk(doc_it, segmented_path, 0, cond, negate_result);
   return r;
 }
 
@@ -950,11 +964,7 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
 
   if (ir_expr->kind == FILTER_EXPR_FIELD) {
     char *path = ir_expr->as.field.path;
-    // printf("%s\n", path);
     SegmentedPath *segmented_path = segment_path(path);
-    // for (size_t i = 0; i < segmented_path->count; i++) {
-    //   printf("%s\n", segmented_path->segments[i].segment);
-    // }
     if (!segmented_path) {
       cdb_err_set(err, CDB_ERR_BAD_VALUE, "failed to parse path %s", path);
       return -1;
@@ -978,23 +988,6 @@ static int eval_ir_expr_match(const bson_t *doc, const FilterExpr *ir_expr, CdbE
       }
     }
     return 1;
-
-
-    // bson_iter_t it;
-    // bool found = bson_iter_init_find(&it, doc, ir_expr->as.field.path);
-    // for (size_t i = 0; i < ir_expr->as.field.cond_count; i++) {
-    //   FilterCond cond = ir_expr->as.field.conds[i];
-
-    //   int r = eval_cond_single_val(found ? bson_iter_value(&it) : NULL, &cond);
-    //   if (r < 0) {
-    //     cdb_err_set(err, CDB_ERR_BAD_VALUE, "invalid operator code %d", cond.op);
-    //     return -1;
-    //   }
-    //   if (r == 0) {
-    //     return 0;
-    //   }
-    // }
-    // return 1;
   }
   if (ir_expr->kind == FILTER_EXPR_AND) {
     for (size_t i = 0; i < ir_expr->as.list.count; i++) {

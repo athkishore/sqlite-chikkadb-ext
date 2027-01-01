@@ -957,6 +957,46 @@ int main() {
   );
 
   RUN_CASE(
+    "nested field in object - $ne - matches when not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":{\"$ne\":2}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object - $ne - does not match when equal to operand value",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":{\"$ne\":1}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in object - $nin - matches when not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":{\"$nin\":[2,3,4]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in object  - $nin - does not match when equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":{\"x\":1,\"y\":2}}",
+      "{\"a.x\":{\"$nin\":[2,3,1]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
     "nested field in array elements - implicit $eq - matches when field in any element equal to operand value",
     cdb_match_eval(
       "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
@@ -987,6 +1027,46 @@ int main() {
   );
 
   RUN_CASE(
+    "nested field in array elements - $ne - matches when field in no element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":{\"$ne\":2}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in array elements - $ne - does not match when field in any element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":{\"$ne\":3}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "nested field in array elements - $nin - matches when field in no element equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":{\"$nin\":[2,4]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "nested field in array elements - $nin - mathches when field in any element equal to some element in operand array",
+    cdb_match_eval(
+      "{\"a\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}]}",
+      "{\"a.x\":{\"$nin\":[5,3]}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
     "specific element in array field - implicit $eq - matches when specified element equal to operand value",
     cdb_match_eval(
       "{\"a\":[5,3,2]}",
@@ -1011,6 +1091,46 @@ int main() {
     cdb_match_eval(
       "{\"a\":[5,3,2]}",
       "{\"a.3\":2}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "specific element in array field - $ne - matches when specified element not equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.0\":{\"$ne\":3}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "specific element in array field - $ne - does not match when specified element equal to operand value",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.0\":{\"$ne\":5}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "specific element in array field - $nin - matches when specified element not equal to any element in operand array",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.0\":{\"$nin\":[3,2]}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "specific element in array field - $nin - does not match when specified element equal to some element in operand array",
+    cdb_match_eval(
+      "{\"a\":[5,3,2]}",
+      "{\"a.0\":{\"$nin\":[1,4,5]}}",
       NULL
     ),
     0
