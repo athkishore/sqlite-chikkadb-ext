@@ -202,6 +202,46 @@ int main() {
   );
 
   RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to expected date value in millis",
+    cdb_match_eval(
+      "{\"d\":{\"$date\":{\"$numberLong\":\"1798899079089\"}}}",
+      "{\"d\":{\"$date\":{\"$numberLong\":\"1798899079089\"}}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - does not match when not equal to expected date value in millis",
+    cdb_match_eval(
+      "{\"d\":{\"$date\":{\"$numberLong\":\"1798899079088\"}}}",
+      "{\"d\":{\"$date\":{\"$numberLong\":\"1798899079089\"}}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
+    "top-level field - implicit $eq - matches when equal to expected date value in ISO format",
+    cdb_match_eval(
+      "{\"d\":{\"$date\":\"2026-12-31T00:00:00.000Z\"}}",
+      "{\"d\":{\"$date\":\"2026-12-31T00:00:00.000Z\"}}",
+      NULL
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "top-level field -implicit $eq - does not match when not equal to expected date value in ISO format",
+    cdb_match_eval(
+      "{\"d\":{\"$date\":\"2026-12-30T00:00:00.000Z\"}}",
+      "{\"d\":{\"$date\":\"2026-12-31T00:00:00.000Z\"}}",
+      NULL
+    ),
+    0
+  );
+
+  RUN_CASE(
     "top-level field - implicit $eq - matches when identical to object value",
     cdb_match_eval(
       "{\"a\":{\"x\":1,\"y\":2}}",

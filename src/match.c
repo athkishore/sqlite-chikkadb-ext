@@ -36,6 +36,7 @@ static const int FILTER_OP_DEFAULT_ALLOWED =
   VAL_TYPE_BIT(BSON_TYPE_BOOL)        |
   VAL_TYPE_BIT(BSON_TYPE_UTF8)        |
   VAL_TYPE_BIT(BSON_TYPE_OID)         |
+  VAL_TYPE_BIT(BSON_TYPE_DATE_TIME)   |
   VAL_TYPE_BIT(BSON_TYPE_INT32)       |
   VAL_TYPE_BIT(BSON_TYPE_INT64)       |
   VAL_TYPE_BIT(BSON_TYPE_DOUBLE)      |
@@ -452,6 +453,7 @@ static int bson_type_rank(bson_type_t t) {
     case BSON_TYPE_ARRAY:     return 5;
     case BSON_TYPE_OID:       return 6;
     case BSON_TYPE_BOOL:      return 7;
+    case BSON_TYPE_DATE_TIME: return 8;
     default:                  return 99; 
   }
 }
@@ -590,6 +592,10 @@ static int val_cmp(const bson_value_t *a, const bson_value_t *b) {
     case BSON_TYPE_BOOL:
       if (a->value.v_bool == b->value.v_bool) return 0;
       return a->value.v_bool ? 1 : -1;
+
+    case BSON_TYPE_DATE_TIME:
+      if (a->value.v_datetime == b->value.v_datetime) return 0;
+      return a->value.v_datetime > b->value.v_datetime ? 1 : -1;
 
     case BSON_TYPE_ARRAY:
       return array_cmp(a, b);
