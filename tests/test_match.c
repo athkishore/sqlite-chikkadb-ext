@@ -19,6 +19,28 @@
 int main() {
   int g_tests_run = 0;
   int g_tests_failed = 0;
+
+  CdbError err;
+  RUN_CASE(
+    "clears error if err object argument is supplied",
+    cdb_match_eval(
+      "{}",
+      "{}",
+      &err
+    ),
+    1
+  );
+
+  RUN_CASE(
+    "sets error on error if err object argument is supplied",
+    cdb_match_eval(
+      "{}",
+      "{",
+      &err
+    ),
+    -1
+  );
+
   RUN_CASE(
     "fails with invalid doc and valid filter",
     cdb_match_eval(
